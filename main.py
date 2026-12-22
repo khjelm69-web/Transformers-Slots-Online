@@ -1191,9 +1191,9 @@ def quiz_start(player=Depends(current_player)):
 
     questions = [
         {
-            "question": q[0],
-            "options": q[1],
-            "answer": q[2]
+            "question": q["question"],
+            "options": q["options"],
+            "answer": q["answer"]
         }
         for q in selected
     ]
@@ -1227,8 +1227,7 @@ def quiz_start(player=Depends(current_player)):
             for q in questions
         ]
     }
-
-
+               
 @app.post("/api/v1/quiz/submit")
 def quiz_submit(
     data: QuizSubmit,
