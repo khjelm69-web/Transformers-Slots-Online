@@ -68,9 +68,9 @@ CAPSULE_ODDS = {
     "Basic": 0,
     "Rare": 0,
     "Epic": 0,
-    "Legendary": 0,
+    "Legendary": 100,
     "Mythic": 0,
-    "Godly": 100
+    "Godly": 0
     #Basic 40
     #Rare 25
     #Epic 17
