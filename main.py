@@ -10,16 +10,18 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from fastapi import FastAPI, HTTPException, Depends
+from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
 
 # ==========================================
-# TRANSFORMERS SLOTS - ONLINE SERVER V1.0
+# TRANSFORMERS SLOTS - ONLINE SERVER V1.1
+# Website + existing multiplayer API
 # No admin accounts or special privileges
 # ==========================================
 
-app = FastAPI(title="Transformers Slots Online API")
+app = FastAPI(title="Transformers Slots Online")
 security = HTTPBearer()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -122,6 +124,1089 @@ QUIZ = [
         "answer": 0
     }
 ]
+
+
+# ==========================================
+# WEBSITE
+# ==========================================
+
+WEB_PAGE = r"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#071426">
+<title>Transformers Slots Online</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #071426;
+    color: #edf5ff;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    padding: 22px 16px;
+    background: linear-gradient(120deg, #071426, #123b68);
+    border-bottom: 2px solid #168bce;
+    text-align: center;
+}
+
+header h1 {
+    margin: 0;
+    font-size: 27px;
+    letter-spacing: 1px;
+}
+
+header p {
+    color: #9fc9ec;
+    margin-bottom: 0;
+}
+
+#accountBar {
+    display: none;
+    padding: 12px;
+    background: #10243b;
+    text-align: center;
+    border-bottom: 1px solid #244c70;
+}
+
+#accountBar span {
+    margin: 0 10px;
+}
+
+nav {
+    display: flex;
+    overflow-x: auto;
+    gap: 8px;
+    padding: 12px;
+    background: #0b1d32;
+    border-bottom: 1px solid #244c70;
+}
+
+nav button {
+    flex-shrink: 0;
+    min-height: 46px;
+    padding: 10px 16px;
+}
+
+button {
+    background: #1269a5;
+    color: white;
+    border: 1px solid #318ac4;
+    border-radius: 9px;
+    padding: 12px 17px;
+    min-height: 46px;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+button:hover {
+    background: #1988ce;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+button.active {
+    background: #e0a52c;
+    color: #101820;
+    border-color: #ffd36a;
+}
+
+button.secondary {
+    background: #253b53;
+    border-color: #49627c;
+}
+
+button.danger {
+    background: #8e3030;
+    border-color: #bd5151;
+}
+
+main {
+    max-width: 1050px;
+    margin: auto;
+    padding: 18px;
+}
+
+.panel {
+    display: none;
+    background: #10243b;
+    border: 1px solid #244c70;
+    border-radius: 13px;
+    padding: 20px;
+    margin-bottom: 18px;
+}
+
+.panel.active {
+    display: block;
+}
+
+h2 {
+    color: #65c5ff;
+    margin-top: 0;
+}
+
+h3 {
+    color: #f4c35e;
+}
+
+input, select {
+    width: 100%;
+    padding: 13px;
+    margin: 7px 0 13px;
+    border-radius: 8px;
+    border: 1px solid #46627e;
+    background: #071426;
+    color: white;
+    font-size: 16px;
+}
+
+label {
+    display: block;
+    color: #b9d6ed;
+    margin-top: 10px;
+}
+
+.stat {
+    display: inline-block;
+    background: #071426;
+    border: 1px solid #285477;
+    border-radius: 10px;
+    padding: 15px;
+    margin: 5px;
+    min-width: 130px;
+}
+
+.stat strong {
+    display: block;
+    color: #f4c35e;
+    font-size: 23px;
+    margin-top: 5px;
+}
+
+.card {
+    background: #0a1a2d;
+    border: 1px solid #294a69;
+    border-radius: 9px;
+    padding: 13px;
+    margin: 9px 0;
+}
+
+.result {
+    text-align: center;
+    padding: 25px 10px;
+    background: #071426;
+    border: 1px solid #3676a5;
+    border-radius: 12px;
+    margin-top: 18px;
+}
+
+.result strong {
+    display: block;
+    color: #f4c35e;
+    font-size: 25px;
+    margin: 10px;
+}
+
+.muted {
+    color: #9bb4ca;
+}
+
+.message {
+    padding: 12px;
+    margin: 12px 0;
+    border-radius: 8px;
+    background: #173d5b;
+    display: none;
+}
+
+.option {
+    display: block;
+    padding: 12px;
+    margin: 8px 0;
+    background: #071426;
+    border-radius: 8px;
+    border: 1px solid #294a69;
+}
+
+.option input {
+    width: auto;
+    margin: 0 10px 0 0;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+}
+
+th, td {
+    text-align: left;
+    padding: 11px 8px;
+    border-bottom: 1px solid #294a69;
+}
+
+th {
+    color: #65c5ff;
+}
+
+footer {
+    text-align: center;
+    color: #7993aa;
+    padding: 25px;
+}
+
+@media (max-width: 600px) {
+    header h1 {
+        font-size: 21px;
+    }
+
+    main {
+        padding: 10px;
+    }
+
+    .panel {
+        padding: 15px;
+    }
+
+    nav {
+        padding: 8px;
+    }
+
+    nav button {
+        padding: 10px 13px;
+        font-size: 14px;
+    }
+
+    .stat {
+        width: calc(50% - 15px);
+        min-width: 0;
+    }
+
+    table {
+        font-size: 13px;
+    }
+
+    th, td {
+        padding: 8px 5px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>TRANSFORMERS SLOTS</h1>
+    <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
+</header>
+
+<div id="accountBar">
+    <span id="usernameDisplay"></span>
+    <span>Energon: <strong id="energonDisplay">0</strong></span>
+    <button class="secondary" onclick="logout()">Log out</button>
+</div>
+
+<nav id="navigation" style="display:none">
+    <button onclick="showPage('home',this)" class="active">Home</button>
+    <button onclick="showPage('spin',this)">Slots</button>
+    <button onclick="showPage('collection',this)">Collection</button>
+    <button onclick="showPage('quiz',this)">Quiz</button>
+    <button onclick="showPage('trading',this)">Trading</button>
+    <button onclick="showPage('leaderboards',this)">Leaderboards</button>
+    <button onclick="showPage('showcases',this)">Showcases</button>
+</nav>
+
+<main>
+
+<div id="message" class="message"></div>
+
+<section id="login" class="panel active">
+    <h2>Welcome to Transformers Slots</h2>
+    <p class="muted">Log in to your existing account or create a new one.</p>
+
+    <h3>Log in</h3>
+    <label>Username</label>
+    <input id="loginUsername" maxlength="20" autocomplete="username">
+
+    <label>Password</label>
+    <input id="loginPassword" type="password" autocomplete="current-password">
+
+    <button onclick="login()">Log in</button>
+
+    <hr style="border-color:#294a69;margin:25px 0">
+
+    <h3>Create an account</h3>
+    <label>Username (3–20 characters)</label>
+    <input id="registerUsername" maxlength="20" autocomplete="username">
+
+    <label>Password (at least 8 characters)</label>
+    <input id="registerPassword" type="password" autocomplete="new-password">
+
+    <button onclick="register()">Create account</button>
+</section>
+
+
+<section id="home" class="panel">
+    <h2>Command Centre</h2>
+    <p>Welcome back, <strong id="homeUsername"></strong>.</p>
+
+    <div class="stat">
+        Your Energon
+        <strong id="homeEnergon">0</strong>
+    </div>
+
+    <div class="stat">
+        Collection
+        <strong id="homeCollection">0</strong>
+    </div>
+
+    <div class="card">
+        <h3>Hourly Energon</h3>
+        <p>Collect 100 Energon every hour.</p>
+        <button onclick="claimHourly()">Claim 100 Energon</button>
+    </div>
+
+    <div class="card">
+        <h3>Quick links</h3>
+        <button onclick="showPage('spin')">Open Slots</button>
+        <button onclick="showPage('collection')">View Collection</button>
+        <button onclick="showPage('quiz')">Take Quiz</button>
+    </div>
+</section>
+
+
+<section id="spin" class="panel">
+    <h2>Energon Slots</h2>
+    <p>Each spin costs 50 Energon.</p>
+
+    <div class="result">
+        <h3>CAPSULE MACHINE</h3>
+        <p>Ready to roll?</p>
+        <button id="spinButton" onclick="spin()">SPIN — 50 ENERGON</button>
+        <div id="spinResult"></div>
+    </div>
+
+    <h3>Capsule odds</h3>
+    <div class="card">Basic: 40%</div>
+    <div class="card">Rare: 25%</div>
+    <div class="card">Epic: 17%</div>
+    <div class="card">Legendary: 11%</div>
+    <div class="card">Mythic: 5%</div>
+    <div class="card">Godly: 2%</div>
+</section>
+
+
+<section id="collection" class="panel">
+    <h2>Your Collection</h2>
+    <p class="muted">All Transformers currently owned by your account.</p>
+    <button onclick="loadCollection()">Refresh collection</button>
+    <div id="collectionList"></div>
+</section>
+
+
+<section id="quiz" class="panel">
+    <h2>Daily Transformers Quiz</h2>
+    <p>Answer all five questions correctly to earn 50 Energon.</p>
+    <button id="startQuizButton" onclick="startQuiz()">Start Quiz</button>
+    <div id="quizArea"></div>
+</section>
+
+
+<section id="trading" class="panel">
+    <h2>Trading Exchange</h2>
+    <p class="muted">Post an offer and let another player accept it.</p>
+
+    <div class="card">
+        <h3>Create a trade</h3>
+        <label>Transformer you offer</label>
+        <select id="tradeOffered"></select>
+
+        <label>Transformer you want</label>
+        <select id="tradeRequested"></select>
+
+        <button onclick="createTrade()">Post trade</button>
+    </div>
+
+    <h3>Open trades</h3>
+    <button onclick="loadTrades()">Refresh trades</button>
+    <div id="tradeList"></div>
+</section>
+
+
+<section id="leaderboards" class="panel">
+    <h2>Leaderboards</h2>
+    <button onclick="loadLeaderboards()">Refresh leaderboard</button>
+    <div id="leaderboardList"></div>
+</section>
+
+
+<section id="showcases" class="panel">
+    <h2>Transformer Showcases</h2>
+
+    <div class="card">
+        <h3>Set your showcase</h3>
+        <label>Choose a Transformer you own</label>
+        <select id="showcaseChoice"></select>
+        <button onclick="setShowcase()">Update showcase</button>
+    </div>
+
+    <h3>Player showcases</h3>
+    <button onclick="loadShowcases()">Refresh showcases</button>
+    <div id="showcaseList"></div>
+</section>
+
+</main>
+
+<footer>
+    Transformers Slots Online
+</footer>
+
+
+<script>
+const API = "/api/v1";
+
+let token = localStorage.getItem("transformers_token") || "";
+let currentUsername = "";
+let currentCollection = [];
+let quizSession = null;
+
+
+function message(text) {
+    const box = document.getElementById("message");
+    box.textContent = text;
+    box.style.display = "block";
+    window.scrollTo({top: 0, behavior: "smooth"});
+}
+
+
+function clearMessage() {
+    document.getElementById("message").style.display = "none";
+}
+
+
+async function api(path, method="GET", body=null) {
+    const headers = {};
+
+    if (token) {
+        headers["Authorization"] = "Bearer " + token;
+    }
+
+    if (body !== null) {
+        headers["Content-Type"] = "application/json";
+    }
+
+    const options = {
+        method: method,
+        headers: headers
+    };
+
+    if (body !== null) {
+        options.body = JSON.stringify(body);
+    }
+
+    let response;
+
+    try {
+        response = await fetch(API + path, options);
+    } catch (error) {
+        throw new Error("Could not connect to the game server. Please try again.");
+    }
+
+    let data;
+
+    try {
+        data = await response.json();
+    } catch (error) {
+        throw new Error("The server returned an invalid response.");
+    }
+
+    if (!response.ok) {
+        let detail = data.detail || "Something went wrong.";
+
+        if (response.status === 401) {
+            token = "";
+            localStorage.removeItem("transformers_token");
+        }
+
+        throw new Error(detail);
+    }
+
+    return data;
+}
+
+
+function showPage(page, button=null) {
+    document.querySelectorAll(".panel").forEach(p => {
+        p.classList.remove("active");
+    });
+
+    const selected = document.getElementById(page);
+
+    if (selected) {
+        selected.classList.add("active");
+    }
+
+    document.querySelectorAll("nav button").forEach(b => {
+        b.classList.remove("active");
+    });
+
+    if (button) {
+        button.classList.add("active");
+    } else {
+        const buttons = document.querySelectorAll("nav button");
+        buttons.forEach(b => {
+            if (b.textContent.toLowerCase() === page.toLowerCase()) {
+                b.classList.add("active");
+            }
+        });
+    }
+
+    clearMessage();
+
+    if (page === "collection") loadCollection();
+    if (page === "trading") {
+        loadCollection();
+        loadTrades();
+    }
+    if (page === "leaderboards") loadLeaderboards();
+    if (page === "showcases") {
+        loadCollection();
+        loadShowcases();
+    }
+}
+
+
+function updateEnergon(amount) {
+    document.getElementById("energonDisplay").textContent = amount;
+    document.getElementById("homeEnergon").textContent = amount;
+}
+
+
+async function refreshPlayer() {
+    const player = await api("/player/me");
+
+    currentUsername = player.username;
+
+    document.getElementById("usernameDisplay").textContent =
+        player.username;
+
+    document.getElementById("homeUsername").textContent =
+        player.username;
+
+    updateEnergon(player.energon);
+
+    document.getElementById("accountBar").style.display = "block";
+    document.getElementById("navigation").style.display = "flex";
+    document.getElementById("login").classList.remove("active");
+
+    showPage("home");
+
+    await loadCollection();
+}
+
+
+async function login() {
+    clearMessage();
+
+    const username = document.getElementById("loginUsername").value.trim();
+    const password = document.getElementById("loginPassword").value;
+
+    if (!username || !password) {
+        message("Enter your username and password.");
+        return;
+    }
+
+    try {
+        const data = await api("/auth/login", "POST", {
+            username: username,
+            password: password
+        });
+
+        token = data.token;
+        localStorage.setItem("transformers_token", token);
+
+        await refreshPlayer();
+        message("Welcome back, " + data.player.username + "!");
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function register() {
+    clearMessage();
+
+    const username = document.getElementById("registerUsername").value.trim();
+    const password = document.getElementById("registerPassword").value;
+
+    if (!username || !password) {
+        message("Enter a username and password.");
+        return;
+    }
+
+    try {
+        await api("/auth/register", "POST", {
+            username: username,
+            password: password
+        });
+
+        message("Account created! Now log in using your new account.");
+
+        document.getElementById("loginUsername").value = username;
+        document.getElementById("loginPassword").value = password;
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function logout() {
+    try {
+        await api("/auth/logout", "POST", {});
+    } catch (error) {
+        // The local session is cleared even if the server is unavailable.
+    }
+
+    token = "";
+    currentUsername = "";
+    localStorage.removeItem("transformers_token");
+
+    document.getElementById("accountBar").style.display = "none";
+    document.getElementById("navigation").style.display = "none";
+
+    document.querySelectorAll(".panel").forEach(p => {
+        p.classList.remove("active");
+    });
+
+    document.getElementById("login").classList.add("active");
+    message("You have logged out.");
+}
+
+
+async function claimHourly() {
+    try {
+        const data = await api("/game/hourly", "POST", {});
+        updateEnergon(data.energon);
+        message("You received " + data.reward + " Energon!");
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function spin() {
+    const button = document.getElementById("spinButton");
+    const result = document.getElementById("spinResult");
+
+    button.disabled = true;
+    result.innerHTML = "<p>Rolling...</p>";
+
+    try {
+        const data = await api("/game/spin", "POST", {});
+
+        updateEnergon(data.energon);
+
+        result.innerHTML = `
+            <div class="result">
+                <p>CAPSULE: ${escapeHTML(data.capsule)}</p>
+                <strong>${escapeHTML(data.transformer)}</strong>
+                <p>Rarity: ${escapeHTML(data.rarity)}</p>
+                <p>You now own: ${data.quantity}</p>
+                <p>Remaining Energon: ${data.energon}</p>
+            </div>
+        `;
+
+        await loadCollection();
+
+    } catch (error) {
+        result.textContent = error.message;
+    }
+
+    button.disabled = false;
+}
+
+
+async function loadCollection() {
+    try {
+        const data = await api("/player/collection");
+        currentCollection = data.collection || [];
+
+        document.getElementById("homeCollection").textContent =
+            currentCollection.reduce((sum, item) => sum + item.quantity, 0);
+
+        const list = document.getElementById("collectionList");
+
+        if (!currentCollection.length) {
+            list.innerHTML = "<p>You haven't collected any Transformers yet.</p>";
+        } else {
+            list.innerHTML = currentCollection.map(item => `
+                <div class="card">
+                    <strong>${escapeHTML(item.transformer)}</strong>
+                    <span> — ${escapeHTML(item.rarity)}</span>
+                    <p>Quantity: ${item.quantity}</p>
+                </div>
+            `).join("");
+        }
+
+        updateCollectionChoices();
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+function updateCollectionChoices() {
+    const selects = [
+        document.getElementById("tradeOffered"),
+        document.getElementById("tradeRequested"),
+        document.getElementById("showcaseChoice")
+    ];
+
+    selects.forEach(select => {
+        const oldValue = select.value;
+
+        select.innerHTML = "";
+
+        if (!currentCollection.length) {
+            select.innerHTML = '<option value="">No Transformers owned</option>';
+            return;
+        }
+
+        currentCollection.forEach(item => {
+            const option = document.createElement("option");
+            option.value = item.transformer;
+            option.textContent =
+                item.transformer + " (" + item.rarity + ") x" + item.quantity;
+            select.appendChild(option);
+        });
+
+        if (oldValue) {
+            select.value = oldValue;
+        }
+    });
+}
+
+
+async function startQuiz() {
+    const area = document.getElementById("quizArea");
+    area.innerHTML = "";
+
+    try {
+        const data = await api("/quiz/start", "POST", {});
+        quizSession = data.session_id;
+
+        let html = "<form id='quizForm'>";
+
+        data.questions.forEach((question, index) => {
+            html += `
+                <div class="card">
+                    <h3>Question ${index + 1}</h3>
+                    <p>${escapeHTML(question.question)}</p>
+            `;
+
+            question.options.forEach((option, optionIndex) => {
+                html += `
+                    <label class="option">
+                        <input type="radio"
+                            name="question${index}"
+                            value="${optionIndex}"
+                            required>
+                        ${escapeHTML(option)}
+                    </label>
+                `;
+            });
+
+            html += "</div>";
+        });
+
+        html += `
+            <button type="submit">Submit Answers</button>
+        </form>`;
+
+        area.innerHTML = html;
+
+        document.getElementById("quizForm").addEventListener(
+            "submit",
+            submitQuiz
+        );
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function submitQuiz(event) {
+    event.preventDefault();
+
+    const answers = [];
+
+    for (let i = 0; i < 5; i++) {
+        const selected = document.querySelector(
+            'input[name="question' + i + '"]:checked'
+        );
+
+        if (!selected) {
+            message("Answer all five questions first.");
+            return;
+        }
+
+        answers.push(parseInt(selected.value));
+    }
+
+    try {
+        const data = await api("/quiz/submit", "POST", {
+            session_id: quizSession,
+            answers: answers
+        });
+
+        updateEnergon(data.energon);
+
+        document.getElementById("quizArea").innerHTML = `
+            <div class="result">
+                <h3>Quiz Results</h3>
+                <strong>${data.correct} / ${data.total}</strong>
+                <p>${data.rewarded
+                    ? "Perfect score! You earned 50 Energon!"
+                    : "You did not receive the daily reward."}</p>
+            </div>
+        `;
+
+        quizSession = null;
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function createTrade() {
+    const offered = document.getElementById("tradeOffered").value;
+    const requested = document.getElementById("tradeRequested").value;
+
+    if (!offered || !requested) {
+        message("You need Transformers in your collection to trade.");
+        return;
+    }
+
+    try {
+        const data = await api("/trades", "POST", {
+            offered: offered,
+            requested: requested
+        });
+
+        message(data.message);
+        loadTrades();
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function loadTrades() {
+    const list = document.getElementById("tradeList");
+
+    try {
+        const data = await api("/trades");
+
+        if (!data.trades.length) {
+            list.innerHTML = "<p>No open trades right now.</p>";
+            return;
+        }
+
+        list.innerHTML = data.trades.map(trade => {
+            const ownTrade = trade.owner === currentUsername;
+
+            return `
+                <div class="card">
+                    <h3>Trade #${trade.id}</h3>
+                    <p>Owner: ${escapeHTML(trade.owner)}</p>
+                    <p>Offering: ${escapeHTML(trade.offered)}</p>
+                    <p>Wants: ${escapeHTML(trade.requested)}</p>
+                    ${
+                        ownTrade
+                        ? `<button class="danger"
+                            onclick="cancelTrade(${trade.id})">
+                            Cancel trade
+                           </button>`
+                        : `<button onclick="acceptTrade(${trade.id})">
+                            Accept trade
+                           </button>`
+                    }
+                </div>
+            `;
+        }).join("");
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function acceptTrade(id) {
+    if (!confirm("Accept this trade?")) return;
+
+    try {
+        const data = await api("/trades/accept", "POST", {
+            trade_id: id
+        });
+
+        message(data.message);
+        await loadCollection();
+        await loadTrades();
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function cancelTrade(id) {
+    if (!confirm("Cancel this trade?")) return;
+
+    try {
+        const data = await api("/trades/cancel", "POST", {
+            trade_id: id
+        });
+
+        message(data.message);
+        loadTrades();
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function loadLeaderboards() {
+    const list = document.getElementById("leaderboardList");
+
+    try {
+        const data = await api("/leaderboards");
+
+        if (!data.leaderboard.length) {
+            list.innerHTML = "<p>No players yet.</p>";
+            return;
+        }
+
+        list.innerHTML = `
+            <table>
+                <tr>
+                    <th>Rank</th>
+                    <th>Player</th>
+                    <th>Transformers</th>
+                    <th>Energon</th>
+                </tr>
+                ${data.leaderboard.map((player, index) => `
+                    <tr>
+                        <td>${index + 1}</td>
+                        <td>${escapeHTML(player.username)}</td>
+                        <td>${player.total_transformers}</td>
+                        <td>${player.energon}</td>
+                    </tr>
+                `).join("")}
+            </table>
+        `;
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function setShowcase() {
+    const transformer = document.getElementById("showcaseChoice").value;
+
+    if (!transformer) {
+        message("Choose a Transformer first.");
+        return;
+    }
+
+    try {
+        const data = await api("/showcases", "POST", {
+            transformer: transformer
+        });
+
+        message(data.message);
+        loadShowcases();
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+async function loadShowcases() {
+    const list = document.getElementById("showcaseList");
+
+    try {
+        const data = await api("/showcases");
+
+        if (!data.showcases.length) {
+            list.innerHTML = "<p>No player showcases yet.</p>";
+            return;
+        }
+
+        list.innerHTML = data.showcases.map(item => `
+            <div class="card">
+                <strong>${escapeHTML(item.username)}</strong>
+                <p>Showcasing: ${escapeHTML(item.showcase)}</p>
+            </div>
+        `).join("");
+
+    } catch (error) {
+        message(error.message);
+    }
+}
+
+
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
+
+
+// Restore an existing login when the page opens.
+async function startApp() {
+    if (!token) return;
+
+    try {
+        await refreshPlayer();
+    } catch (error) {
+        token = "";
+        localStorage.removeItem("transformers_token");
+    }
+}
+
+startApp();
+
+</script>
+</body>
+</html>
+"""
 
 
 # ==========================================
@@ -654,21 +1739,10 @@ def accept_trade(data: TradeAction, player=Depends(current_player)):
         remove_bot(con, player["id"], trade["requested"])
         remove_bot(con, trade["owner_id"], trade["offered"])
 
-        requested_rarity = con.execute("""
-            SELECT rarity FROM collection
-            WHERE player_id = %s AND transformer = %s
-        """, (player["id"], trade["requested"])).fetchone()
-
-        offered_rarity = con.execute("""
-            SELECT rarity FROM collection
-            WHERE player_id = %s AND transformer = %s
-        """, (trade["owner_id"], trade["offered"])).fetchone()
-
-        # Rarities are fixed by the game roster.
         def find_rarity(name):
-            for r, names in BOTS.items():
+            for rarity, names in BOTS.items():
                 if name in names:
-                    return r
+                    return rarity
             return "Common"
 
         add_bot(con, player["id"], trade["offered"], find_rarity(trade["offered"]))
@@ -748,13 +1822,13 @@ def get_showcases(player=Depends(current_player)):
     return {"showcases": rows}
 
 
-@app.get("/")
+# ==========================================
+# WEBSITE HOMEPAGE
+# ==========================================
+
+@app.get("/", response_class=HTMLResponse)
 def home():
-    return {
-        "game": "Transformers Slots Online",
-        "status": "online",
-        "version": "1.0"
-    }
+    return HTMLResponse(WEB_PAGE)
 
 
 @app.get("/health")
@@ -763,4 +1837,3 @@ def health():
         con.execute("SELECT 1")
 
     return {"status": "healthy"}
-
