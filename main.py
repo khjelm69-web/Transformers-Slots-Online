@@ -73,10 +73,10 @@ CAPSULE_ODDS = {
 }
 
 CAPSULE_CONTENTS = {
-    "Basic": {"Common": 100},
-    "Rare": {"Common": 70, "Rare": 30},
-    "Epic": {"Common": 20, "Rare": 50, "Epic": 30},
-    "Legendary": {"Rare": 20, "Epic": 50, "Legendary": 30},
+    "Basic": {"Common": 60, "Rare": 30, "Epic": 10},
+    "Rare": {"Common": 60, "Rare": 30, "Epic" 10},
+    "Epic": {"Rare": 30, "Epic": 60, "Legendary": 10},
+    "Legendary": {"Epic": 30, "Legendary": 60, "Mythic": 10},
     "Mythic": {"Legendary": 30, "Mythic": 60, "Godly": 10},
     "Godly": {"Legendary": 10, "Mythic": 60, "Godly": 30}
 }
