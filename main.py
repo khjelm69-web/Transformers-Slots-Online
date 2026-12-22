@@ -29,8 +29,8 @@ if not DATABASE_URL:
 
 RESET_KEY = "v1_2_test_account_reset"
 
-HOURLY_REWARD = 1000
-HOURLY_SECONDS = 100
+HOURLY_REWARD = 100
+HOURLY_SECONDS = 3600
 SPIN_COST = 50
 QUIZ_REWARD = 50
 
@@ -65,12 +65,12 @@ BOTS = {
 }
 
 CAPSULE_ODDS = {
-    "Basic": 0,
-    "Rare": 0,
-    "Epic": 100,
-    "Legendary": 0,
-    "Mythic": 0,
-    "Godly": 0
+    "Basic": 40,
+    "Rare": 25,
+    "Epic": 17,
+    "Legendary": 11,
+    "Mythic": 5,
+    "Godly": 2
     #Basic 40
     #Rare 25
     #Epic 17
