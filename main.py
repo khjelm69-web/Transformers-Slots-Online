@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V1.2
+# TRANSFORMERS SLOTS ONLINE V1.3
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -27,6 +27,7 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
     raise RuntimeError("DATABASE_URL environment variable is missing.")
 
+# DO NOT CHANGE THIS. It protects existing accounts and data.
 RESET_KEY = "v1_2_test_account_reset"
 
 HOURLY_REWARD = 100
@@ -59,9 +60,7 @@ BOTS = {
         "Optimus Prime", "Megatron", "Bumblebee",
         "Starscream", "Grimlock"
     ],
-    "Godly": [
-        "Unicron"
-    ]
+    "Godly": ["Unicron"]
 }
 
 CAPSULE_ODDS = {
@@ -71,44 +70,108 @@ CAPSULE_ODDS = {
     "Legendary": 11,
     "Mythic": 5,
     "Godly": 2
-    #Basic 40
-    #Rare 25
-    #Epic 17
-    #Legendary 11
-    #Mythic 5
-    #Godly 2
 }
 
 CAPSULE_CONTENTS = {
-    "Basic": {
-        "Common": 100
-    },
-    "Rare": {
-        "Common": 70,
-        "Rare": 30
-    },
-    "Epic": {
-        "Common": 20,
-        "Rare": 50,
-        "Epic": 30
-    },
-    "Legendary": {
-        "Rare": 20,
-        "Epic": 50,
-        "Legendary": 30
-    },
-    "Mythic": {
-        "Legendary": 30,
-        "Mythic": 60,
-        "Godly": 10
-    },
-    "Godly": {
-        "Legendary": 10,
-        "Mythic": 60,
-        "Godly": 30
-    }
+    "Basic": {"Common": 100},
+    "Rare": {"Common": 70, "Rare": 30},
+    "Epic": {"Common": 20, "Rare": 50, "Epic": 30},
+    "Legendary": {"Rare": 20, "Epic": 50, "Legendary": 30},
+    "Mythic": {"Legendary": 30, "Mythic": 60, "Godly": 10},
+    "Godly": {"Legendary": 10, "Mythic": 60, "Godly": 30}
 }
 
+
+# ============================================================
+# PROFILE DATA
+# Stats: Strength, Speed, Intelligence, Durability, Firepower
+# ============================================================
+
+PROFILE_STATS = {
+    "Hound": (65, 55, 60, 65, 55),
+    "Brawn": (90, 35, 35, 85, 65),
+    "Blaster": (65, 60, 65, 60, 75),
+    "Perceptor": (35, 40, 100, 50, 70),
+    "Kup": (70, 45, 75, 70, 60),
+
+    "Sideswipe": (75, 85, 50, 65, 70),
+    "Jetfire": (85, 80, 85, 85, 90),
+    "Springer": (80, 75, 65, 80, 75),
+    "Skywarp": (65, 90, 65, 65, 80),
+    "Thundercracker": (70, 80, 65, 70, 80),
+
+    "Wheeljack": (55, 55, 95, 60, 75),
+    "Arcee": (65, 90, 70, 65, 75),
+    "Ultra Magnus": (90, 55, 80, 95, 85),
+    "Hot Rod": (75, 85, 65, 70, 80),
+    "Prowl": (65, 70, 90, 65, 70),
+
+    "Ratchet": (55, 45, 90, 65, 60),
+    "Ironhide": (90, 45, 65, 90, 85),
+    "Shockwave": (75, 55, 100, 85, 95),
+    "Jazz": (65, 90, 75, 65, 75),
+    "Soundwave": (70, 65, 95, 85, 90),
+
+    "Optimus Prime": (100, 75, 95, 100, 95),
+    "Megatron": (100, 80, 90, 100, 100),
+    "Bumblebee": (65, 95, 75, 65, 70),
+    "Starscream": (80, 95, 85, 75, 90),
+    "Grimlock": (100, 55, 55, 100, 95),
+
+    "Unicron": (100, 70, 100, 100, 100)
+}
+
+PROFILE_DESCRIPTIONS = {
+    "Hound": "An Autobot scout specialising in reconnaissance and exploration.",
+    "Brawn": "A powerful Autobot known for incredible strength and toughness.",
+    "Blaster": "An Autobot communications specialist with a love of music.",
+    "Perceptor": "An exceptionally intelligent Autobot scientist and researcher.",
+    "Kup": "An experienced Autobot veteran with extensive battlefield knowledge.",
+
+    "Sideswipe": "A fast and confident Autobot warrior.",
+    "Jetfire": "A powerful flying Autobot with advanced technology.",
+    "Springer": "A versatile Autobot Wrecker capable of taking multiple forms.",
+    "Skywarp": "A Decepticon seeker known for teleportation.",
+    "Thundercracker": "A powerful Decepticon seeker with aerial combat skills.",
+
+    "Wheeljack": "An inventive Autobot engineer and creator.",
+    "Arcee": "A skilled Autobot warrior known for speed and agility.",
+    "Ultra Magnus": "A powerful Autobot commander and battlefield leader.",
+    "Hot Rod": "A brave young Autobot with a greater destiny.",
+    "Prowl": "An intelligent Autobot strategist.",
+
+    "Ratchet": "The Autobots' chief medic.",
+    "Ironhide": "A tough and experienced Autobot warrior.",
+    "Shockwave": "A logical Decepticon scientist.",
+    "Jazz": "A stylish Autobot specialist known for adaptability.",
+    "Soundwave": "A loyal Decepticon communications officer.",
+
+    "Optimus Prime": "The noble leader of the Autobots, dedicated to protecting freedom.",
+    "Megatron": "The ruthless leader of the Decepticons.",
+    "Bumblebee": "A courageous Autobot scout known for determination.",
+    "Starscream": "An ambitious Decepticon seeker.",
+    "Grimlock": "The mighty leader of the Dinobots.",
+    "Unicron": "A colossal cosmic entity capable of consuming entire worlds."
+}
+
+PROFILE_IMAGE_PAGES = {
+    name: name + " (Transformers)"
+    for names in BOTS.values()
+    for name in names
+}
+
+PROFILE_IMAGE_PAGES.update({
+    "Optimus Prime": "Optimus Prime",
+    "Megatron": "Megatron (Transformers)",
+    "Starscream": "Starscream",
+    "Unicron": "Unicron",
+    "Ultra Magnus": "Ultra Magnus"
+})
+
+
+# ============================================================
+# QUIZ
+# ============================================================
 
 QUIZ = [
     {
@@ -117,49 +180,39 @@ QUIZ = [
         "answer": 0
     },
     {
-        "question": "Who is the leader of the Decepticons in the original G1 series?",
+        "question": "Who leads the Decepticons?",
         "options": ["Soundwave", "Megatron", "Starscream"],
         "answer": 1
     },
     {
-        "question": "What vehicle does Bumblebee traditionally transform into in G1?",
+        "question": "What vehicle does Bumblebee traditionally become in G1?",
         "options": ["Motorcycle", "Truck", "Volkswagen Beetle"],
         "answer": 2
     },
     {
-        "question": "Which Transformer is known for being a scientist?",
+        "question": "Which Transformer is known as a scientist?",
         "options": ["Perceptor", "Brawn", "Hound"],
         "answer": 0
     },
     {
-        "question": "Who is Megatron's ambitious second-in-command in G1?",
+        "question": "Who is Megatron's ambitious second-in-command?",
         "options": ["Shockwave", "Starscream", "Thundercracker"],
         "answer": 1
     },
     {
         "question": "What is Soundwave famous for?",
-        "options": ["Being a medic", "Building weapons", "Communicating and deploying cassette minions"],
+        "options": ["Being a medic", "Building weapons", "Cassette minions"],
         "answer": 2
     },
     {
-        "question": "Which Autobot is known for being a medic?",
+        "question": "Which Autobot is a medic?",
         "options": ["Ratchet", "Jazz", "Ironhide"],
         "answer": 0
     },
     {
-        "question": "Which Transformer is famous for his powerful strength?",
+        "question": "Which Transformer is famous for strength?",
         "options": ["Wheeljack", "Brawn", "Cliffjumper"],
         "answer": 1
-    },
-    {
-        "question": "What is the name of Optimus Prime's home planet?",
-        "options": ["Cybertron", "Earth", "Velocitron"],
-        "answer": 0
-    },
-    {
-        "question": "Which Transformer is known for inventing unusual gadgets?",
-        "options": ["Hound", "Prowl", "Wheeljack"],
-        "answer": 2
     },
     {
         "question": "What is the name of the Dinobot leader?",
@@ -167,261 +220,62 @@ QUIZ = [
         "answer": 0
     },
     {
-        "question": "Which Dinobot transforms into a triceratops?",
-        "options": ["Swoop", "Slag", "Grimlock"],
-        "answer": 1
-    },
-    {
-        "question": "Which Dinobot transforms into a pteranodon?",
-        "options": ["Snarl", "Sludge", "Swoop"],
-        "answer": 2
-    },
-    {
-        "question": "What is the combined form of the Constructicons?",
-        "options": ["Devastator", "Bruticus", "Menasor"],
-        "answer": 0
-    },
-    {
-        "question": "Which group combines to form Bruticus?",
-        "options": ["Constructicons", "Combaticons", "Stunticons"],
-        "answer": 1
-    },
-    {
-        "question": "Which group combines to form Menasor?",
-        "options": ["Protectobots", "Aerialbots", "Stunticons"],
-        "answer": 2
-    },
-    {
-        "question": "What is the combined form of the Aerialbots?",
-        "options": ["Superion", "Defensor", "Computron"],
-        "answer": 0
-    },
-    {
-        "question": "Which Transformer is known for his blue and red truck form?",
-        "options": ["Ironhide", "Optimus Prime", "Ultra Magnus"],
-        "answer": 1
-    },
-    {
-        "question": "Which Autobot is known for his racing car alternate mode?",
-        "options": ["Jazz", "Ratchet", "Blaster"],
-        "answer": 0
-    },
-    {
-        "question": "Which Decepticon transforms into a satellite in some versions?",
-        "options": ["Megatron", "Brawl", "Soundwave"],
-        "answer": 2
-    },
-    {
-        "question": "Who is the leader of the Maximals in Beast Wars?",
-        "options": ["Optimus Primal", "Cheetor", "Rhinox"],
-        "answer": 0
-    },
-    {
-        "question": "What animal does Cheetor transform into?",
-        "options": ["Gorilla", "Cheetah", "Rhinoceros"],
-        "answer": 1
-    },
-    {
-        "question": "What animal does Rhinox transform into?",
-        "options": ["Tiger", "Eagle", "Rhinoceros"],
-        "answer": 2
-    },
-    {
-        "question": "What animal does Optimus Primal transform into?",
-        "options": ["Gorilla", "Wolf", "Lion"],
-        "answer": 0
-    },
-    {
-        "question": "Who leads the Predacons in Beast Wars?",
-        "options": ["Terrorsaur", "Megatron", "Waspinator"],
-        "answer": 1
-    },
-    {
-        "question": "What animal does Dinobot transform into?",
-        "options": ["Crocodile", "Eagle", "Velociraptor"],
-        "answer": 2
-    },
-    {
-        "question": "Which Transformer is known as the Autobot City commander?",
-        "options": ["Ultra Magnus", "Bumblebee", "Hound"],
-        "answer": 0
-    },
-    {
-        "question": "What is the name of the ancient giant Transformer who eats planets?",
+        "question": "What is the name of the planet-eating Transformer?",
         "options": ["Primus", "Unicron", "Omega Supreme"],
         "answer": 1
     },
     {
-        "question": "Who is often described as the creator of the Transformers in many continuities?",
-        "options": ["Megatron", "Quintessa", "Primus"],
-        "answer": 2
-    },
-    {
-        "question": "Which Transformer is known for transforming into a cassette player?",
-        "options": ["Soundwave", "Shockwave", "Blitzwing"],
+        "question": "Which group combines to form Devastator?",
+        "options": ["Constructicons", "Combaticons", "Stunticons"],
         "answer": 0
     },
     {
-        "question": "Which cassette minion is a robotic jaguar?",
-        "options": ["Rumble", "Ravage", "Laserbeak"],
-        "answer": 1
-    },
-    {
-        "question": "Which cassette minion transforms into a robotic bird?",
-        "options": ["Frenzy", "Rumble", "Laserbeak"],
-        "answer": 2
-    },
-    {
-        "question": "Which Autobot transforms into a Porsche 935 in G1?",
-        "options": ["Jazz", "Sideswipe", "Tracks"],
+        "question": "Who leads the Maximals in Beast Wars?",
+        "options": ["Optimus Primal", "Cheetor", "Rhinox"],
         "answer": 0
     },
     {
-        "question": "Which Autobot is known for being a skilled strategist?",
-        "options": ["Brawn", "Prowl", "Cliffjumper"],
+        "question": "What animal does Cheetor become?",
+        "options": ["Gorilla", "Cheetah", "Rhinoceros"],
         "answer": 1
     },
     {
-        "question": "Which Transformer is famous for his teleportation ability in G1?",
+        "question": "Which Transformer is known for teleportation?",
         "options": ["Ironhide", "Hound", "Skywarp"],
         "answer": 2
     },
     {
-        "question": "Which Decepticon is known for his logical and scientific personality?",
-        "options": ["Shockwave", "Starscream", "Rumble"],
-        "answer": 0
-    },
-    {
-        "question": "Which Autobot transforms into a pickup truck?",
-        "options": ["Bumblebee", "Gears", "Jazz"],
+        "question": "Which Autobot is a skilled strategist?",
+        "options": ["Brawn", "Prowl", "Cliffjumper"],
         "answer": 1
     },
     {
-        "question": "Which Autobot is known for being a construction engineer?",
-        "options": ["Jazz", "Prowl", "Hoist"],
-        "answer": 2
-    },
-    {
-        "question": "Which Transformer transforms into a helicopter in G1?",
-        "options": ["Springer", "Brawn", "Perceptor"],
-        "answer": 0
-    },
-    {
-        "question": "Which Autobot is known for having a triple-changer form?",
-        "options": ["Blaster", "Springer", "Hound"],
-        "answer": 1
-    },
-    {
-        "question": "What are Transformers' home-world inhabitants commonly called?",
-        "options": ["Cybertronians", "Terrans", "Quintessons"],
-        "answer": 0
-    },
-    {
-        "question": "Which Transformer becomes the Autobot Matrix bearer after Optimus Prime in the 1986 movie?",
-        "options": ["Hot Rod", "Kup", "Blurr"],
-        "answer": 0
-    },
-    {
-        "question": "What does Hot Rod become after receiving the Matrix?",
+        "question": "What is Hot Rod's upgraded name?",
         "options": ["Rodimus Prime", "Ultra Magnus", "Galvatron"],
         "answer": 0
     },
     {
-        "question": "Who is the Decepticon created from Megatron in the 1986 movie?",
-        "options": ["Cyclonus", "Galvatron", "Scourge"],
-        "answer": 1
-    },
-    {
-        "question": "Which Transformer is known for speaking very quickly?",
-        "options": ["Blurr", "Kup", "Ironhide"],
-        "answer": 0
-    },
-    {
-        "question": "Which Autobot is known for telling old stories?",
-        "options": ["Jazz", "Kup", "Prowl"],
-        "answer": 1
-    },
-    {
-        "question": "Which Autobot transforms into a giant city?",
-        "options": ["Metroplex", "Trypticon", "Omega Supreme"],
-        "answer": 0
-    },
-    {
-        "question": "Which giant Decepticon transforms into a city?",
-        "options": ["Metroplex", "Fortress Maximus", "Trypticon"],
+        "question": "Which Transformer is known for inventing gadgets?",
+        "options": ["Hound", "Prowl", "Wheeljack"],
         "answer": 2
     },
     {
-        "question": "Which Transformer is known for being a powerful Autobot warrior and commander?",
-        "options": ["Ultra Magnus", "Waspinator", "Ravage"],
+        "question": "Which Decepticon is known for logic and science?",
+        "options": ["Shockwave", "Starscream", "Rumble"],
         "answer": 0
     },
     {
-        "question": "Which Decepticon transforms into a tank and a jet?",
-        "options": ["Starscream", "Blitzwing", "Soundwave"],
-        "answer": 1
-    },
-    {
-        "question": "What is Optimus Prime's faction?",
-        "options": ["Autobot", "Decepticon", "Maximal"],
+        "question": "Which Transformer becomes a cassette player?",
+        "options": ["Soundwave", "Shockwave", "Blitzwing"],
         "answer": 0
     },
     {
-        "question": "Who is usually the leader of the Decepticons?",
-        "options": ["Bumblebee", "Megatron", "Ratchet"],
-        "answer": 1
-    },
-    {
-        "question": "What is Bumblebee commonly known for transforming into?",
-        "options": ["A car", "A plane", "A truck"],
-        "answer": 0
-    },
-    {
-        "question": "Which Transformer is a medic?",
-        "options": ["Starscream", "Ratchet", "Soundwave"],
-        "answer": 1
-    },
-    {
-        "question": "Which character is a Dinobot?",
+        "question": "Which Transformer is a Dinobot?",
         "options": ["Grimlock", "Jazz", "Hound"],
-        "answer": 0
-    },
-    {
-        "question": "Who is associated with the cassette minions?",
-        "options": ["Soundwave", "Ironhide", "Kup"],
-        "answer": 0
-    },
-    {
-        "question": "Which character is known for being a scientist?",
-        "options": ["Shockwave", "Brawn", "Sideswipe"],
-        "answer": 0
-    },
-    {
-        "question": "What faction does Starscream belong to?",
-        "options": ["Autobot", "Decepticon", "Maximal"],
-        "answer": 1
-    },
-    {
-        "question": "Which Transformer is known as a Wrecker?",
-        "options": ["Springer", "Perceptor", "Blaster"],
-        "answer": 0
-    },
-    {
-        "question": "Who is the leader of the Autobots?",
-        "options": ["Megatron", "Optimus Prime", "Unicron"],
-        "answer": 1
-    },
-    {
-        "question": "Which character is known for transforming into a cassette player?",
-        "options": ["Soundwave", "Arcee", "Prowl"],
-        "answer": 0
-    },
-    {
-        "question": "Which Transformer is a giant planet-sized threat?",
-        "options": ["Unicron", "Kup", "Brawn"],
         "answer": 0
     }
 ]
+
 
 # ============================================================
 # DATABASE
@@ -530,10 +384,6 @@ def setup_database():
 
         if not reset_done:
 
-            # FIRST V1.2 STARTUP ONLY.
-            # Remove all old test accounts and their game data.
-            # Keep the database and migration marker table.
-
             con.execute("DROP TABLE IF EXISTS trade_offers CASCADE")
             con.execute("DROP TABLE IF EXISTS trade_listings CASCADE")
             con.execute("DROP TABLE IF EXISTS trades CASCADE")
@@ -550,7 +400,6 @@ def setup_database():
             """, (RESET_KEY,))
 
         else:
-            # Normal startup: preserve existing accounts.
             create_tables(con)
 
 
@@ -669,7 +518,6 @@ class ShowcaseRequest(BaseModel):
 def rarity_of(transformer):
 
     for rarity, names in BOTS.items():
-
         if transformer in names:
             return rarity
 
@@ -697,19 +545,12 @@ def add_bot(con, player_id, transformer):
 
     con.execute("""
         INSERT INTO collection (
-            player_id,
-            transformer,
-            rarity,
-            quantity
+            player_id, transformer, rarity, quantity
         )
         VALUES (%s, %s, %s, 1)
         ON CONFLICT (player_id, transformer)
         DO UPDATE SET quantity = collection.quantity + 1
-    """, (
-        player_id,
-        transformer,
-        rarity
-    ))
+    """, (player_id, transformer, rarity))
 
 
 def remove_bot(con, player_id, transformer):
@@ -720,36 +561,24 @@ def remove_bot(con, player_id, transformer):
         WHERE player_id = %s
         AND transformer = %s
         FOR UPDATE
-    """, (
-        player_id,
-        transformer
-    )).fetchone()
+    """, (player_id, transformer)).fetchone()
 
     if not row:
         return False
 
     if row["quantity"] <= 1:
-
         con.execute("""
             DELETE FROM collection
             WHERE player_id = %s
             AND transformer = %s
-        """, (
-            player_id,
-            transformer
-        ))
-
+        """, (player_id, transformer))
     else:
-
         con.execute("""
             UPDATE collection
             SET quantity = quantity - 1
             WHERE player_id = %s
             AND transformer = %s
-        """, (
-            player_id,
-            transformer
-        ))
+        """, (player_id, transformer))
 
     return True
 
@@ -806,15 +635,9 @@ def register(data: AccountRequest):
             INSERT INTO players (username, password_hash)
             VALUES (%s, %s)
             RETURNING id, username, energon
-        """, (
-            username,
-            hash_password(data.password)
-        )).fetchone()
+        """, (username, hash_password(data.password))).fetchone()
 
-    return {
-        "message": "Account created",
-        "player": player
-    }
+    return {"message": "Account created", "player": player}
 
 
 @app.post("/api/v1/auth/login")
@@ -832,19 +655,12 @@ def login(data: AccountRequest):
             data.password,
             player["password_hash"]
         ):
-            raise HTTPException(
-                401,
-                "Incorrect username or password."
-            )
+            raise HTTPException(401, "Incorrect username or password.")
 
         token = secrets.token_urlsafe(32)
 
         con.execute("""
-            INSERT INTO tokens (
-                token_hash,
-                player_id,
-                expires_at
-            )
+            INSERT INTO tokens (token_hash, player_id, expires_at)
             VALUES (%s, %s, %s)
         """, (
             token_hash(token),
@@ -868,7 +684,6 @@ def logout(
 ):
 
     with db() as con:
-
         con.execute("""
             DELETE FROM tokens
             WHERE token_hash = %s
@@ -892,6 +707,51 @@ def collection(player=Depends(current_player)):
 
 
 # ============================================================
+# TRANSFORMER PROFILE ROUTE
+# ============================================================
+
+@app.get("/api/v1/player/transformers/{transformer}")
+def transformer_profile(
+    transformer: str,
+    player=Depends(current_player)
+):
+
+    rarity = rarity_of(transformer)
+
+    if not rarity:
+        raise HTTPException(404, "Transformer not found.")
+
+    with db() as con:
+
+        item = con.execute("""
+            SELECT quantity
+            FROM collection
+            WHERE player_id = %s
+            AND transformer = %s
+        """, (player["id"], transformer)).fetchone()
+
+    if not item or item["quantity"] <= 0:
+        raise HTTPException(403, "You don't own this Transformer.")
+
+    stats = PROFILE_STATS[transformer]
+
+    return {
+        "name": transformer,
+        "rarity": rarity,
+        "quantity": item["quantity"],
+        "description": PROFILE_DESCRIPTIONS[transformer],
+        "image_page": PROFILE_IMAGE_PAGES[transformer],
+        "stats": {
+            "Strength": stats[0],
+            "Speed": stats[1],
+            "Intelligence": stats[2],
+            "Durability": stats[3],
+            "Firepower": stats[4]
+        }
+    }
+
+
+# ============================================================
 # HOURLY ENERGON
 # ============================================================
 
@@ -909,9 +769,7 @@ def hourly(player=Depends(current_player)):
             FOR UPDATE
         """, (player["id"],)).fetchone()
 
-        remaining = HOURLY_SECONDS - (
-            now - row["last_hourly"]
-        )
+        remaining = HOURLY_SECONDS - (now - row["last_hourly"])
 
         if remaining > 0:
             raise HTTPException(
@@ -923,19 +781,11 @@ def hourly(player=Depends(current_player)):
 
         con.execute("""
             UPDATE players
-            SET energon = %s,
-                last_hourly = %s
+            SET energon = %s, last_hourly = %s
             WHERE id = %s
-        """, (
-            balance,
-            now,
-            player["id"]
-        ))
+        """, (balance, now, player["id"]))
 
-    return {
-        "reward": HOURLY_REWARD,
-        "energon": balance
-    }
+    return {"reward": HOURLY_REWARD, "energon": balance}
 
 
 # ============================================================
@@ -967,11 +817,7 @@ def spin(player=Depends(current_player)):
             raise HTTPException(400, "Not enough Energon.")
 
         capsule = weighted_choice(CAPSULE_ODDS)
-
-        rarity = weighted_choice(
-            CAPSULE_CONTENTS[capsule]
-        )
-
+        rarity = weighted_choice(CAPSULE_CONTENTS[capsule])
         transformer = random.choice(BOTS[rarity])
 
         balance = row["energon"] - SPIN_COST
@@ -980,22 +826,15 @@ def spin(player=Depends(current_player)):
             UPDATE players
             SET energon = %s
             WHERE id = %s
-        """, (
-            balance,
-            player["id"]
-        ))
+        """, (balance, player["id"]))
 
         add_bot(con, player["id"], transformer)
 
         item = con.execute("""
             SELECT quantity
             FROM collection
-            WHERE player_id = %s
-            AND transformer = %s
-        """, (
-            player["id"],
-            transformer
-        )).fetchone()
+            WHERE player_id = %s AND transformer = %s
+        """, (player["id"], transformer)).fetchone()
 
     return {
         "capsule": capsule,
@@ -1027,14 +866,8 @@ def quiz_start(player=Depends(current_player)):
     session_id = secrets.token_urlsafe(20)
 
     with db() as con:
-
         con.execute("""
-            INSERT INTO quiz_sessions (
-                id,
-                player_id,
-                questions,
-                created_at
-            )
+            INSERT INTO quiz_sessions (id, player_id, questions, created_at)
             VALUES (%s, %s, %s, %s)
         """, (
             session_id,
@@ -1053,7 +886,8 @@ def quiz_start(player=Depends(current_player)):
             for q in questions
         ]
     }
-               
+
+
 @app.post("/api/v1/quiz/submit")
 def quiz_submit(
     data: QuizSubmit,
@@ -1065,12 +899,8 @@ def quiz_submit(
         session = con.execute("""
             SELECT questions, created_at
             FROM quiz_sessions
-            WHERE id = %s
-            AND player_id = %s
-        """, (
-            data.session_id,
-            player["id"]
-        )).fetchone()
+            WHERE id = %s AND player_id = %s
+        """, (data.session_id, player["id"])).fetchone()
 
         if not session:
             raise HTTPException(404, "Quiz session not found.")
@@ -1081,8 +911,7 @@ def quiz_submit(
         questions = session["questions"]
 
         correct = sum(
-            1
-            for i, q in enumerate(questions)
+            1 for i, q in enumerate(questions)
             if data.answers[i] == q["answer"]
         )
 
@@ -1095,30 +924,20 @@ def quiz_submit(
             FOR UPDATE
         """, (player["id"],)).fetchone()
 
-        rewarded = (
-            correct == 5
-            and str(row["last_quiz"]) != today
-        )
-
+        rewarded = correct == 5 and str(row["last_quiz"]) != today
         balance = row["energon"]
 
         if rewarded:
-
             balance += QUIZ_REWARD
 
             con.execute("""
                 UPDATE players
-                SET energon = %s,
-                    last_quiz = CURRENT_DATE
+                SET energon = %s, last_quiz = CURRENT_DATE
                 WHERE id = %s
-            """, (
-                balance,
-                player["id"]
-            ))
+            """, (balance, player["id"]))
 
         con.execute("""
-            DELETE FROM quiz_sessions
-            WHERE id = %s
+            DELETE FROM quiz_sessions WHERE id = %s
         """, (data.session_id,))
 
     return {
@@ -1146,28 +965,15 @@ def create_listing(
     with db() as con:
 
         if not owns(con, player["id"], data.transformer):
-            raise HTTPException(
-                400,
-                "You don't own that Transformer."
-            )
+            raise HTTPException(400, "You don't own that Transformer.")
 
-        remove_bot(
-            con,
-            player["id"],
-            data.transformer
-        )
+        remove_bot(con, player["id"], data.transformer)
 
         listing = con.execute("""
-            INSERT INTO trade_listings (
-                owner_id,
-                transformer
-            )
+            INSERT INTO trade_listings (owner_id, transformer)
             VALUES (%s, %s)
             RETURNING id
-        """, (
-            player["id"],
-            data.transformer
-        )).fetchone()
+        """, (player["id"], data.transformer)).fetchone()
 
     return {
         "message": "Your Transformer has been listed for trade.",
@@ -1181,34 +987,22 @@ def list_listings(player=Depends(current_player)):
     with db() as con:
 
         rows = con.execute("""
-            SELECT
-                l.id,
-                l.transformer,
-                l.created_at,
-                p.username AS owner
+            SELECT l.id, l.transformer, l.created_at,
+                   p.username AS owner
             FROM trade_listings l
             JOIN players p ON p.id = l.owner_id
-            WHERE l.status = 'Open'
-            AND l.owner_id <> %s
+            WHERE l.status = 'Open' AND l.owner_id <> %s
             ORDER BY l.created_at DESC
         """, (player["id"],)).fetchall()
 
         mine = con.execute("""
-            SELECT
-                id,
-                transformer,
-                created_at,
-                status
+            SELECT id, transformer, created_at, status
             FROM trade_listings
-            WHERE owner_id = %s
-            AND status = 'Open'
+            WHERE owner_id = %s AND status = 'Open'
             ORDER BY created_at DESC
         """, (player["id"],)).fetchall()
 
-    return {
-        "listings": rows,
-        "my_listings": mine
-    }
+    return {"listings": rows, "my_listings": mine}
 
 
 @app.post("/api/v1/trades/listings/{listing_id}/offers")
@@ -1231,80 +1025,44 @@ def make_offer(
         """, (listing_id,)).fetchone()
 
         if not listing or listing["status"] != "Open":
-            raise HTTPException(
-                404,
-                "This listing is no longer available."
-            )
+            raise HTTPException(404, "This listing is no longer available.")
 
         if listing["owner_id"] == player["id"]:
-            raise HTTPException(
-                400,
-                "You cannot make an offer on your own listing."
-            )
+            raise HTTPException(400, "You cannot offer on your own listing.")
 
         if not owns(con, player["id"], data.transformer):
-            raise HTTPException(
-                400,
-                "You don't own the Transformer you're offering."
-            )
+            raise HTTPException(400, "You don't own the Transformer you're offering.")
 
         pending = con.execute("""
-            SELECT id
-            FROM trade_offers
+            SELECT id FROM trade_offers
             WHERE listing_id = %s
             AND offerer_id = %s
             AND status = 'Pending'
-        """, (
-            listing_id,
-            player["id"]
-        )).fetchone()
+        """, (listing_id, player["id"])).fetchone()
 
         if pending:
-            raise HTTPException(
-                409,
-                "You already have a pending offer on this listing."
-            )
+            raise HTTPException(409, "You already have a pending offer.")
 
-        # Reserve the offered Transformer.
-        remove_bot(
-            con,
-            player["id"],
-            data.transformer
-        )
+        remove_bot(con, player["id"], data.transformer)
 
         offer = con.execute("""
-            INSERT INTO trade_offers (
-                listing_id,
-                offerer_id,
-                transformer
-            )
+            INSERT INTO trade_offers (listing_id, offerer_id, transformer)
             VALUES (%s, %s, %s)
             RETURNING id
-        """, (
-            listing_id,
-            player["id"],
-            data.transformer
-        )).fetchone()
+        """, (listing_id, player["id"], data.transformer)).fetchone()
 
-    return {
-        "message": "Your offer has been sent.",
-        "offer_id": offer["id"]
-    }
+    return {"message": "Your offer has been sent.", "offer_id": offer["id"]}
 
 
 @app.get("/api/v1/trades/my-offers")
 def my_offers(player=Depends(current_player)):
 
     with db() as con:
-
         rows = con.execute("""
-            SELECT
-                o.id AS offer_id,
-                o.transformer,
-                o.status,
-                l.id AS listing_id,
-                l.transformer AS listing_transformer,
-                p.username AS listing_owner
+            SELECT o.id AS offer_id, o.transformer, o.status,
+                   l.id AS listing_id,
+                   l.transformer AS listing_transformer,
+                   p.username AS listing_owner
             FROM trade_offers o
             JOIN trade_listings l ON l.id = o.listing_id
             JOIN players p ON p.id = l.owner_id
@@ -1319,15 +1077,13 @@ def my_offers(player=Depends(current_player)):
 def incoming_offers(player=Depends(current_player)):
 
     with db() as con:
-
         rows = con.execute("""
-            SELECT
-                o.id AS offer_id,
-                o.transformer AS offered_transformer,
-                o.status,
-                l.id AS listing_id,
-                l.transformer AS listed_transformer,
-                p.username AS offerer
+            SELECT o.id AS offer_id,
+                   o.transformer AS offered_transformer,
+                   o.status,
+                   l.id AS listing_id,
+                   l.transformer AS listed_transformer,
+                   p.username AS offerer
             FROM trade_offers o
             JOIN trade_listings l ON l.id = o.listing_id
             JOIN players p ON p.id = o.offerer_id
@@ -1341,23 +1097,15 @@ def incoming_offers(player=Depends(current_player)):
 
 
 @app.post("/api/v1/trades/offers/{offer_id}/accept")
-def accept_offer(
-    offer_id: int,
-    player=Depends(current_player)
-):
+def accept_offer(offer_id: int, player=Depends(current_player)):
 
     with db() as con:
 
         offer = con.execute("""
-            SELECT
-                o.id,
-                o.listing_id,
-                o.offerer_id,
-                o.transformer,
-                o.status,
-                l.owner_id,
-                l.transformer AS listed_transformer,
-                l.status AS listing_status
+            SELECT o.id, o.listing_id, o.offerer_id,
+                   o.transformer, o.status, l.owner_id,
+                   l.transformer AS listed_transformer,
+                   l.status AS listing_status
             FROM trade_offers o
             JOIN trade_listings l ON l.id = o.listing_id
             WHERE o.id = %s
@@ -1367,41 +1115,22 @@ def accept_offer(
         if not offer or offer["owner_id"] != player["id"]:
             raise HTTPException(404, "Incoming offer not found.")
 
-        if (
-            offer["status"] != "Pending"
-            or offer["listing_status"] != "Open"
-        ):
-            raise HTTPException(
-                400,
-                "This offer is no longer available."
-            )
+        if offer["status"] != "Pending" or offer["listing_status"] != "Open":
+            raise HTTPException(400, "This offer is no longer available.")
 
-        # Complete the exchange.
-        add_bot(
-            con,
-            player["id"],
-            offer["transformer"]
-        )
-
-        add_bot(
-            con,
-            offer["offerer_id"],
-            offer["listed_transformer"]
-        )
+        add_bot(con, player["id"], offer["transformer"])
+        add_bot(con, offer["offerer_id"], offer["listed_transformer"])
 
         con.execute("""
-            UPDATE trade_listings
-            SET status = 'Completed'
+            UPDATE trade_listings SET status = 'Completed'
             WHERE id = %s
         """, (offer["listing_id"],))
 
         con.execute("""
-            UPDATE trade_offers
-            SET status = 'Accepted'
+            UPDATE trade_offers SET status = 'Accepted'
             WHERE id = %s
         """, (offer_id,))
 
-        # Return every other pending offer's reserved Transformer.
         other_offers = con.execute("""
             SELECT id, offerer_id, transformer
             FROM trade_offers
@@ -1409,46 +1138,27 @@ def accept_offer(
             AND id <> %s
             AND status = 'Pending'
             FOR UPDATE
-        """, (
-            offer["listing_id"],
-            offer_id
-        )).fetchall()
+        """, (offer["listing_id"], offer_id)).fetchall()
 
         for other in other_offers:
-
-            add_bot(
-                con,
-                other["offerer_id"],
-                other["transformer"]
-            )
+            add_bot(con, other["offerer_id"], other["transformer"])
 
             con.execute("""
-                UPDATE trade_offers
-                SET status = 'Returned'
+                UPDATE trade_offers SET status = 'Returned'
                 WHERE id = %s
             """, (other["id"],))
 
-    return {
-        "message": "Offer accepted. The trade is complete."
-    }
+    return {"message": "Offer accepted. The trade is complete."}
 
 
 @app.post("/api/v1/trades/offers/{offer_id}/decline")
-def decline_offer(
-    offer_id: int,
-    player=Depends(current_player)
-):
+def decline_offer(offer_id: int, player=Depends(current_player)):
 
     with db() as con:
 
         offer = con.execute("""
-            SELECT
-                o.id,
-                o.listing_id,
-                o.offerer_id,
-                o.transformer,
-                o.status,
-                l.owner_id
+            SELECT o.id, o.listing_id, o.offerer_id,
+                   o.transformer, o.status, l.owner_id
             FROM trade_offers o
             JOIN trade_listings l ON l.id = o.listing_id
             WHERE o.id = %s
@@ -1460,34 +1170,20 @@ def decline_offer(
             or offer["owner_id"] != player["id"]
             or offer["status"] != "Pending"
         ):
-            raise HTTPException(
-                404,
-                "Pending incoming offer not found."
-            )
+            raise HTTPException(404, "Pending incoming offer not found.")
 
         con.execute("""
-            UPDATE trade_offers
-            SET status = 'Declined'
+            UPDATE trade_offers SET status = 'Declined'
             WHERE id = %s
         """, (offer_id,))
 
-        # Return the reserved Transformer to the person who offered it.
-        add_bot(
-            con,
-            offer["offerer_id"],
-            offer["transformer"]
-        )
+        add_bot(con, offer["offerer_id"], offer["transformer"])
 
-    return {
-        "message": "Offer declined. The offered Transformer has been returned."
-    }
+    return {"message": "Offer declined. The Transformer has been returned."}
 
 
 @app.post("/api/v1/trades/listings/{listing_id}/cancel")
-def cancel_listing(
-    listing_id: int,
-    player=Depends(current_player)
-):
+def cancel_listing(listing_id: int, player=Depends(current_player)):
 
     with db() as con:
 
@@ -1503,50 +1199,31 @@ def cancel_listing(
             or listing["owner_id"] != player["id"]
             or listing["status"] != "Open"
         ):
-            raise HTTPException(
-                404,
-                "Your open listing wasn't found."
-            )
+            raise HTTPException(404, "Your open listing wasn't found.")
 
         con.execute("""
-            UPDATE trade_listings
-            SET status = 'Cancelled'
+            UPDATE trade_listings SET status = 'Cancelled'
             WHERE id = %s
         """, (listing_id,))
 
-        # Return the listed Transformer.
-        add_bot(
-            con,
-            player["id"],
-            listing["transformer"]
-        )
+        add_bot(con, player["id"], listing["transformer"])
 
-        # Return all pending offers.
         pending = con.execute("""
             SELECT id, offerer_id, transformer
             FROM trade_offers
-            WHERE listing_id = %s
-            AND status = 'Pending'
+            WHERE listing_id = %s AND status = 'Pending'
             FOR UPDATE
         """, (listing_id,)).fetchall()
 
         for offer in pending:
-
-            add_bot(
-                con,
-                offer["offerer_id"],
-                offer["transformer"]
-            )
+            add_bot(con, offer["offerer_id"], offer["transformer"])
 
             con.execute("""
-                UPDATE trade_offers
-                SET status = 'Returned'
+                UPDATE trade_offers SET status = 'Returned'
                 WHERE id = %s
             """, (offer["id"],))
 
-    return {
-        "message": "Listing cancelled. Reserved Transformers have been returned."
-    }
+    return {"message": "Listing cancelled. Reserved Transformers returned."}
 
 
 # ============================================================
@@ -1557,12 +1234,9 @@ def cancel_listing(
 def leaderboards(player=Depends(current_player)):
 
     with db() as con:
-
         rows = con.execute("""
-            SELECT
-                p.username,
-                p.energon,
-                COALESCE(SUM(c.quantity), 0) AS total_transformers
+            SELECT p.username, p.energon,
+                   COALESCE(SUM(c.quantity), 0) AS total_transformers
             FROM players p
             LEFT JOIN collection c ON c.player_id = p.id
             GROUP BY p.id
@@ -1578,39 +1252,25 @@ def leaderboards(player=Depends(current_player)):
 # ============================================================
 
 @app.post("/api/v1/showcases")
-def set_showcase(
-    data: ShowcaseRequest,
-    player=Depends(current_player)
-):
+def set_showcase(data: ShowcaseRequest, player=Depends(current_player)):
 
     with db() as con:
 
         if not owns(con, player["id"], data.transformer):
-            raise HTTPException(
-                400,
-                "You don't own that Transformer."
-            )
+            raise HTTPException(400, "You don't own that Transformer.")
 
         con.execute("""
-            UPDATE players
-            SET showcase = %s
+            UPDATE players SET showcase = %s
             WHERE id = %s
-        """, (
-            data.transformer,
-            player["id"]
-        ))
+        """, (data.transformer, player["id"]))
 
-    return {
-        "message": "Showcase updated.",
-        "transformer": data.transformer
-    }
+    return {"message": "Showcase updated.", "transformer": data.transformer}
 
 
 @app.get("/api/v1/showcases")
 def get_showcases(player=Depends(current_player)):
 
     with db() as con:
-
         rows = con.execute("""
             SELECT username, showcase
             FROM players
@@ -1669,6 +1329,23 @@ table{width:100%;border-collapse:collapse;margin-top:12px}
 th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #294a69}
 th{color:#65c5ff}
 footer{text-align:center;color:#7993aa;padding:25px}
+
+/* PROFILE WINDOW */
+
+.transformer-card{cursor:pointer;transition:.15s}
+.transformer-card:hover{transform:translateY(-2px);border-color:#65c5ff}
+.profile-overlay{display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.85);padding:15px;overflow-y:auto;align-items:center;justify-content:center}
+.profile-overlay.active{display:flex}
+.profile-box{width:100%;max-width:650px;background:#10243b;border:2px solid #318ac4;border-radius:15px;padding:20px;margin:auto}
+.profile-header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.profile-image{width:100%;max-height:280px;object-fit:contain;background:#071426;border:1px solid #294a69;border-radius:12px;margin:12px 0}
+.profile-placeholder{min-height:180px;display:flex;justify-content:center;align-items:center;background:#071426;border:1px solid #294a69;border-radius:12px;color:#9bb4ca;margin:12px 0;text-align:center;padding:20px}
+.profile-stat{margin:14px 0}
+.profile-stat-label{display:flex;justify-content:space-between;margin-bottom:5px}
+.profile-stat-track{height:12px;background:#071426;border-radius:10px;overflow:hidden}
+.profile-stat-fill{height:100%;background:linear-gradient(90deg,#1269a5,#65c5ff);border-radius:10px}
+.profile-description{line-height:1.6;color:#c5d9eb}
+
 @media(max-width:600px){
 header h1{font-size:21px}
 main{padding:10px}
@@ -1678,6 +1355,7 @@ nav button{padding:10px 13px;font-size:14px}
 .stat{width:calc(50% - 15px);min-width:0}
 table{font-size:13px}
 th,td{padding:8px 5px}
+.profile-box{padding:14px}
 }
 </style>
 </head>
@@ -1710,50 +1388,33 @@ th,td{padding:8px 5px}
 <div id="message" class="message"></div>
 
 <section id="login" class="panel active">
-
 <h2>Welcome to Transformers Slots</h2>
 <p class="muted">Log in or create an account.</p>
 
 <h3>Log in</h3>
-
 <label>Username</label>
 <input id="loginUsername" maxlength="20" autocomplete="username">
-
 <label>Password</label>
 <input id="loginPassword" type="password" autocomplete="current-password">
-
 <button onclick="login()">Log in</button>
 
 <hr style="border-color:#294a69;margin:25px 0">
 
 <h3>Create an account</h3>
-
 <label>Username (3–20 characters)</label>
 <input id="registerUsername" maxlength="20" autocomplete="username">
-
 <label>Password (at least 8 characters)</label>
 <input id="registerPassword" type="password" autocomplete="new-password">
-
 <button onclick="register()">Create account</button>
-
 </section>
 
 
 <section id="home" class="panel">
-
 <h2>Command Centre</h2>
-
 <p>Welcome back, <strong id="homeUsername"></strong>.</p>
 
-<div class="stat">
-Your Energon
-<strong id="homeEnergon">0</strong>
-</div>
-
-<div class="stat">
-Collection
-<strong id="homeCollection">0</strong>
-</div>
+<div class="stat">Your Energon<strong id="homeEnergon">0</strong></div>
+<div class="stat">Collection<strong id="homeCollection">0</strong></div>
 
 <div class="card">
 <h3>Hourly Energon</h3>
@@ -1767,12 +1428,10 @@ Collection
 <button onclick="showPage('collection')">View Collection</button>
 <button onclick="showPage('quiz')">Take Quiz</button>
 </div>
-
 </section>
 
 
 <section id="spin" class="panel">
-
 <h2>Energon Slots</h2>
 <p>Each spin costs 50 Energon.</p>
 
@@ -1790,32 +1449,26 @@ Collection
 <div class="card">Legendary: 11%</div>
 <div class="card">Mythic: 5%</div>
 <div class="card">Godly: 2%</div>
-
 </section>
 
 
 <section id="collection" class="panel">
-
 <h2>Your Collection</h2>
-<p class="muted">All Transformers currently owned.</p>
+<p class="muted">Select a Transformer to open its profile.</p>
 <button onclick="loadCollection()">Refresh collection</button>
 <div id="collectionList"></div>
-
 </section>
 
 
 <section id="quiz" class="panel">
-
 <h2>Daily Transformers Quiz</h2>
 <p>Answer all five correctly to earn 50 Energon.</p>
 <button onclick="startQuiz()">Start Quiz</button>
 <div id="quizArea"></div>
-
 </section>
 
 
 <section id="trading" class="panel">
-
 <h2>Trading Exchange</h2>
 <p class="muted">List a Transformer, receive offers, and decide which offer to accept.</p>
 
@@ -1838,21 +1491,17 @@ Collection
 
 <h3>Your Active Listings</h3>
 <div id="myListings"></div>
-
 </section>
 
 
 <section id="leaderboards" class="panel">
-
 <h2>Leaderboards</h2>
 <button onclick="loadLeaderboards()">Refresh leaderboard</button>
 <div id="leaderboardList"></div>
-
 </section>
 
 
 <section id="showcases" class="panel">
-
 <h2>Transformer Showcases</h2>
 
 <div class="card">
@@ -1865,12 +1514,47 @@ Collection
 <h3>Player showcases</h3>
 <button onclick="loadShowcases()">Refresh showcases</button>
 <div id="showcaseList"></div>
-
 </section>
+
+
+<!-- TRANSFORMER PROFILE POPUP -->
+
+<div id="profileOverlay" class="profile-overlay"
+     onclick="closeProfileBackdrop(event)">
+
+    <div class="profile-box">
+
+        <div class="profile-header">
+            <h2 id="profileName">Transformer</h2>
+            <button class="danger" onclick="closeProfile()">Close</button>
+        </div>
+
+        <div id="profileImageArea">
+            <div class="profile-placeholder">Loading character image...</div>
+        </div>
+
+        <div class="stat">
+            Rarity
+            <strong id="profileRarity">-</strong>
+        </div>
+
+        <div class="stat">
+            Quantity Owned
+            <strong id="profileQuantity">0</strong>
+        </div>
+
+        <h3>Character Description</h3>
+        <p id="profileDescription" class="profile-description"></p>
+
+        <h3>Combat Statistics</h3>
+        <div id="profileStats"></div>
+
+    </div>
+</div>
 
 </main>
 
-<footer>Transformers Slots Online</footer>
+<footer>Transformers Slots Online • V1.3</footer>
 
 
 <script>
@@ -1884,23 +1568,15 @@ let quizSession = null;
 
 
 function message(t) {
-
     const b = document.getElementById("message");
-
     b.textContent = t;
     b.style.display = "block";
-
-    window.scrollTo({
-        top: 0,
-        behavior: "smooth"
-    });
+    window.scrollTo({top: 0, behavior: "smooth"});
 }
 
 
 function clearMessage() {
-
     document.getElementById("message").style.display = "none";
-
 }
 
 
@@ -1908,57 +1584,41 @@ async function api(path, method="GET", body=null) {
 
     const headers = {};
 
-    if (token) {
-        headers.Authorization = "Bearer " + token;
-    }
+    if (token) headers.Authorization = "Bearer " + token;
 
-    if (body !== null) {
-        headers["Content-Type"] = "application/json";
-    }
+    if (body !== null) headers["Content-Type"] = "application/json";
 
     let response;
 
     try {
-
         response = await fetch(API + path, {
             method,
             headers,
             body: body === null ? null : JSON.stringify(body)
         });
-
     } catch (e) {
-
         throw Error("Could not connect to the game server. Please try again.");
-
     }
 
     let data;
 
     try {
-
         data = await response.json();
-
     } catch (e) {
-
         throw Error("The server returned an invalid response.");
-
     }
 
     if (!response.ok) {
 
         if (response.status === 401) {
-
             token = "";
             localStorage.removeItem("transformers_token");
-
         }
 
         throw Error(data.detail || "Something went wrong.");
-
     }
 
     return data;
-
 }
 
 
@@ -1974,9 +1634,7 @@ function showPage(page, button=null) {
         b.classList.remove("active");
     });
 
-    if (button) {
-        button.classList.add("active");
-    }
+    if (button) button.classList.add("active");
 
     clearMessage();
 
@@ -1991,15 +1649,12 @@ function showPage(page, button=null) {
     if (page === "showcases") {
         loadCollection().then(loadShowcases);
     }
-
 }
 
 
 function updateEnergon(n) {
-
     document.getElementById("energonDisplay").textContent = n;
     document.getElementById("homeEnergon").textContent = n;
-
 }
 
 
@@ -2015,27 +1670,17 @@ async function login() {
     }
 
     try {
-
-        const d = await api(
-            "/auth/login",
-            "POST",
-            {username, password}
-        );
+        const d = await api("/auth/login", "POST", {username, password});
 
         token = d.token;
-
         localStorage.setItem("transformers_token", token);
 
         await refreshPlayer();
-
         message("Welcome back, " + d.player.username + "!");
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2051,12 +1696,7 @@ async function register() {
     }
 
     try {
-
-        await api(
-            "/auth/register",
-            "POST",
-            {username, password}
-        );
+        await api("/auth/register", "POST", {username, password});
 
         message("Account created! Now log in.");
 
@@ -2064,11 +1704,8 @@ async function register() {
         document.getElementById("loginPassword").value = password;
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2091,7 +1728,6 @@ async function refreshPlayer() {
     showPage("home");
 
     await loadCollection();
-
 }
 
 
@@ -2106,6 +1742,8 @@ async function logout() {
 
     localStorage.removeItem("transformers_token");
 
+    closeProfile();
+
     document.getElementById("accountBar").style.display = "none";
     document.getElementById("navigation").style.display = "none";
 
@@ -2116,26 +1754,18 @@ async function logout() {
     document.getElementById("login").classList.add("active");
 
     message("You have logged out.");
-
 }
 
 
 async function claimHourly() {
 
     try {
-
         const d = await api("/game/hourly", "POST", {});
-
         updateEnergon(d.energon);
-
         message("You received " + d.reward + " Energon!");
-
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2166,13 +1796,10 @@ async function spin() {
         await loadCollection();
 
     } catch (e) {
-
         r.textContent = e.message;
-
     }
 
     b.disabled = false;
-
 }
 
 
@@ -2193,14 +1820,18 @@ async function loadCollection() {
 
             l.innerHTML = currentCollection.length
                 ? currentCollection.map(x => `
-                    <div class="card">
+                    <div
+                        class="card transformer-card"
+                        data-transformer="${escapeHTML(x.transformer)}"
+                        onclick="openTransformerProfile(this.dataset.transformer)"
+                    >
                         <strong>${escapeHTML(x.transformer)}</strong>
                         — ${escapeHTML(x.rarity)}
                         <p>Quantity: ${x.quantity}</p>
+                        <p class="muted">Click to view profile</p>
                     </div>
                 `).join("")
                 : "<p>You haven't collected any Transformers yet.</p>";
-
         }
 
         ["listingChoice", "showcaseChoice"].forEach(id => {
@@ -2210,47 +1841,161 @@ async function loadCollection() {
             if (!s) return;
 
             const old = s.value;
-
             s.innerHTML = "";
 
             if (!currentCollection.length) {
-
                 s.innerHTML = '<option value="">No available Transformers</option>';
-
                 return;
-
             }
 
             currentCollection.forEach(x => {
 
                 const o = document.createElement("option");
-
                 o.value = x.transformer;
-
                 o.textContent =
                     x.transformer + " (" + x.rarity + ") x" + x.quantity;
 
                 s.appendChild(o);
-
             });
 
             if (old) s.value = old;
-
         });
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
+
+/* ==========================================================
+   TRANSFORMER PROFILE FUNCTIONS
+   ========================================================== */
+
+async function openTransformerProfile(name) {
+
+    const overlay = document.getElementById("profileOverlay");
+
+    overlay.classList.add("active");
+
+    document.getElementById("profileName").textContent = name;
+    document.getElementById("profileRarity").textContent = "Loading...";
+    document.getElementById("profileQuantity").textContent = "...";
+    document.getElementById("profileDescription").textContent = "";
+    document.getElementById("profileStats").innerHTML = "";
+
+    document.getElementById("profileImageArea").innerHTML =
+        '<div class="profile-placeholder">Loading character image...</div>';
+
+    try {
+
+        const d = await api(
+            "/player/transformers/" + encodeURIComponent(name)
+        );
+
+        document.getElementById("profileName").textContent = d.name;
+        document.getElementById("profileRarity").textContent = d.rarity;
+        document.getElementById("profileQuantity").textContent = d.quantity;
+        document.getElementById("profileDescription").textContent = d.description;
+
+        document.getElementById("profileStats").innerHTML =
+            Object.entries(d.stats).map(([statName, value]) => {
+
+                const safeValue = Math.max(0, Math.min(100, Number(value) || 0));
+
+                return `
+                    <div class="profile-stat">
+                        <div class="profile-stat-label">
+                            <strong>${escapeHTML(statName)}</strong>
+                            <span>${safeValue}/100</span>
+                        </div>
+
+                        <div class="profile-stat-track">
+                            <div
+                                class="profile-stat-fill"
+                                style="width:${safeValue}%"
+                            ></div>
+                        </div>
+                    </div>
+                `;
+
+            }).join("");
+
+        loadTransformerImage(d.image_page);
+
+    } catch (e) {
+
+        closeProfile();
+        message(e.message);
+    }
+}
+
+
+async function loadTransformerImage(page) {
+
+    const area = document.getElementById("profileImageArea");
+
+    try {
+
+        const url =
+            "https://en.wikipedia.org/api/rest_v1/page/summary/" +
+            encodeURIComponent(page);
+
+        const response = await fetch(url);
+
+        if (!response.ok) throw Error("Image unavailable");
+
+        const data = await response.json();
+
+        if (!data.thumbnail || !data.thumbnail.source) {
+            throw Error("No image found");
+        }
+
+        const img = document.createElement("img");
+
+        img.className = "profile-image";
+        img.alt = "Transformer character";
+        img.src = data.thumbnail.source;
+
+        img.onerror = () => {
+            area.innerHTML =
+                '<div class="profile-placeholder">Character image unavailable.</div>';
+        };
+
+        area.innerHTML = "";
+        area.appendChild(img);
+
+    } catch (e) {
+
+        area.innerHTML =
+            '<div class="profile-placeholder">Character image unavailable. The profile and stats are still available.</div>';
+    }
+}
+
+
+function closeProfile() {
+    document.getElementById("profileOverlay").classList.remove("active");
+}
+
+
+function closeProfileBackdrop(event) {
+    if (event.target.id === "profileOverlay") {
+        closeProfile();
+    }
+}
+
+
+document.addEventListener("keydown", function(event) {
+    if (event.key === "Escape") closeProfile();
+});
+
+
+/* ==========================================================
+   QUIZ
+   ========================================================== */
 
 async function startQuiz() {
 
     const a = document.getElementById("quizArea");
-
     a.innerHTML = "";
 
     try {
@@ -2270,18 +2015,15 @@ async function startQuiz() {
             `;
 
             q.options.forEach((o, j) => {
-
                 h += `
                     <label class="option">
                         <input type="radio" name="q${i}" value="${j}" required>
                         ${escapeHTML(o)}
                     </label>
                 `;
-
             });
 
             h += "</div>";
-
         });
 
         h += "<button type='submit'>Submit Answers</button></form>";
@@ -2294,11 +2036,8 @@ async function startQuiz() {
         );
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2310,28 +2049,19 @@ async function submitQuiz(ev) {
 
     for (let i = 0; i < 5; i++) {
 
-        const s = document.querySelector(
-            `input[name="q${i}"]:checked`
-        );
+        const s = document.querySelector(`input[name="q${i}"]:checked`);
 
-        if (!s) {
-            return message("Answer all five questions first.");
-        }
+        if (!s) return message("Answer all five questions first.");
 
         answers.push(Number(s.value));
-
     }
 
     try {
 
-        const d = await api(
-            "/quiz/submit",
-            "POST",
-            {
-                session_id: quizSession,
-                answers
-            }
-        );
+        const d = await api("/quiz/submit", "POST", {
+            session_id: quizSession,
+            answers
+        });
 
         updateEnergon(d.energon);
 
@@ -2350,21 +2080,20 @@ async function submitQuiz(ev) {
         quizSession = null;
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
+
+/* ==========================================================
+   TRADING
+   ========================================================== */
 
 async function createListing() {
 
     const transformer = document.getElementById("listingChoice").value;
 
-    if (!transformer) {
-        return message("You need a Transformer in your collection.");
-    }
+    if (!transformer) return message("You need a Transformer in your collection.");
 
     if (!confirm(
         "List " + transformer +
@@ -2373,11 +2102,7 @@ async function createListing() {
 
     try {
 
-        const d = await api(
-            "/trades/listings",
-            "POST",
-            {transformer}
-        );
+        const d = await api("/trades/listings", "POST", {transformer});
 
         message(d.message);
 
@@ -2385,11 +2110,8 @@ async function createListing() {
         await loadTrading();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2409,10 +2131,7 @@ async function loadTrading() {
                     <div class="card">
                         <h3>Listing #${x.id}</h3>
                         <p>Owner: ${escapeHTML(x.owner)}</p>
-                        <p>
-                            Wants offers for:
-                            <strong>${escapeHTML(x.transformer)}</strong>
-                        </p>
+                        <p>Wants offers for: <strong>${escapeHTML(x.transformer)}</strong></p>
 
                         <label>Your offered Transformer</label>
 
@@ -2426,10 +2145,8 @@ async function loadTrading() {
                             `).join("")}
                         </select>
 
-                        <button
-                            onclick="makeOffer(${x.id})"
-                            ${currentCollection.length ? "" : "disabled"}
-                        >
+                        <button onclick="makeOffer(${x.id})"
+                            ${currentCollection.length ? "" : "disabled"}>
                             Send Offer
                         </button>
                     </div>
@@ -2450,16 +2167,8 @@ async function loadTrading() {
                             (Listing #${x.listing_id})
                         </p>
 
-                        <button onclick="acceptOffer(${x.offer_id})">
-                            Accept Offer
-                        </button>
-
-                        <button
-                            class="danger"
-                            onclick="declineOffer(${x.offer_id})"
-                        >
-                            Decline
-                        </button>
+                        <button onclick="acceptOffer(${x.offer_id})">Accept Offer</button>
+                        <button class="danger" onclick="declineOffer(${x.offer_id})">Decline</button>
                     </div>
                 `).join("")
                 : "<p>No incoming offers.</p>";
@@ -2470,14 +2179,10 @@ async function loadTrading() {
                 ? s.offers.map(x => `
                     <div class="card">
                         <p>
-                            You offered
-                            <strong>${escapeHTML(x.transformer)}</strong>
-                            for
-                            ${escapeHTML(x.listing_transformer)}
-                            from
-                            ${escapeHTML(x.listing_owner)}.
+                            You offered <strong>${escapeHTML(x.transformer)}</strong>
+                            for ${escapeHTML(x.listing_transformer)}
+                            from ${escapeHTML(x.listing_owner)}.
                         </p>
-
                         <p>Status: ${escapeHTML(x.status)}</p>
                     </div>
                 `).join("")
@@ -2488,15 +2193,8 @@ async function loadTrading() {
             d.my_listings.length
                 ? d.my_listings.map(x => `
                     <div class="card">
-                        <p>
-                            Listing #${x.id}:
-                            ${escapeHTML(x.transformer)}
-                        </p>
-
-                        <button
-                            class="danger"
-                            onclick="cancelListing(${x.id})"
-                        >
+                        <p>Listing #${x.id}: ${escapeHTML(x.transformer)}</p>
+                        <button class="danger" onclick="cancelListing(${x.id})">
                             Cancel Listing
                         </button>
                     </div>
@@ -2504,11 +2202,8 @@ async function loadTrading() {
                 : "<p>You have no active listings.</p>";
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2516,13 +2211,11 @@ async function makeOffer(id) {
 
     const s = document.getElementById("offerChoice" + id);
 
-    if (!s || !s.value) {
-        return message("Choose a Transformer to offer.");
-    }
+    if (!s || !s.value) return message("Choose a Transformer to offer.");
 
     if (!confirm(
         "Offer " + s.value +
-        "? One copy will be reserved until the offer is accepted, declined, or the listing is cancelled."
+        "? One copy will be reserved until the offer is accepted, declined, or cancelled."
     )) return;
 
     try {
@@ -2539,27 +2232,18 @@ async function makeOffer(id) {
         await loadTrading();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
 async function acceptOffer(id) {
 
-    if (!confirm(
-        "Accept this offer? The two Transformers will be exchanged."
-    )) return;
+    if (!confirm("Accept this offer? The two Transformers will be exchanged.")) return;
 
     try {
 
-        const d = await api(
-            `/trades/offers/${id}/accept`,
-            "POST",
-            {}
-        );
+        const d = await api(`/trades/offers/${id}/accept`, "POST", {});
 
         message(d.message);
 
@@ -2567,27 +2251,18 @@ async function acceptOffer(id) {
         await loadTrading();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
 async function declineOffer(id) {
 
-    if (!confirm(
-        "Decline this offer? The offered Transformer will be returned."
-    )) return;
+    if (!confirm("Decline this offer? The offered Transformer will be returned.")) return;
 
     try {
 
-        const d = await api(
-            `/trades/offers/${id}/decline`,
-            "POST",
-            {}
-        );
+        const d = await api(`/trades/offers/${id}/decline`, "POST", {});
 
         message(d.message);
 
@@ -2595,11 +2270,8 @@ async function declineOffer(id) {
         await loadTrading();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2611,11 +2283,7 @@ async function cancelListing(id) {
 
     try {
 
-        const d = await api(
-            `/trades/listings/${id}/cancel`,
-            "POST",
-            {}
-        );
+        const d = await api(`/trades/listings/${id}/cancel`, "POST", {});
 
         message(d.message);
 
@@ -2623,13 +2291,14 @@ async function cancelListing(id) {
         await loadTrading();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
+
+/* ==========================================================
+   LEADERBOARDS
+   ========================================================== */
 
 async function loadLeaderboards() {
 
@@ -2661,40 +2330,32 @@ async function loadLeaderboards() {
                 : "<p>No players yet.</p>";
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
+
+/* ==========================================================
+   SHOWCASES
+   ========================================================== */
 
 async function setShowcase() {
 
     const transformer = document.getElementById("showcaseChoice").value;
 
-    if (!transformer) {
-        return message("Choose a Transformer first.");
-    }
+    if (!transformer) return message("Choose a Transformer first.");
 
     try {
 
-        const d = await api(
-            "/showcases",
-            "POST",
-            {transformer}
-        );
+        const d = await api("/showcases", "POST", {transformer});
 
         message(d.message);
 
         loadShowcases();
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
 
@@ -2715,13 +2376,14 @@ async function loadShowcases() {
                 : "<p>No player showcases yet.</p>";
 
     } catch (e) {
-
         message(e.message);
-
     }
-
 }
 
+
+/* ==========================================================
+   UTILITIES
+   ========================================================== */
 
 function escapeHTML(v) {
 
@@ -2741,17 +2403,11 @@ async function startApp() {
     if (!token) return;
 
     try {
-
         await refreshPlayer();
-
     } catch (e) {
-
         token = "";
-
         localStorage.removeItem("transformers_token");
-
     }
-
 }
 
 
@@ -2763,6 +2419,10 @@ startApp();
 </html>
 """
 
+
+# ============================================================
+# WEBSITE ROUTES
+# ============================================================
 
 @app.get("/", response_class=HTMLResponse)
 def home():
