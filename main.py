@@ -67,8 +67,8 @@ BOTS = {
 CAPSULE_ODDS = {
     "Basic": 0,
     "Rare": 0,
-    "Epic": 0,
-    "Legendary": 100,
+    "Epic": 100,
+    "Legendary": 0,
     "Mythic": 0,
     "Godly": 0
     #Basic 40
