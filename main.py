@@ -104,6 +104,259 @@ CAPSULE_CONTENTS = {
 }
 
 QUIZ = [
+    
+    {
+        "question": "What is Optimus Prime's faction?",
+        "options": ["Autobots", "Decepticons", "Maximals"],
+        "answer": 0
+    },
+    {
+        "question": "Who is the leader of the Decepticons in the original G1 series?",
+        "options": ["Soundwave", "Megatron", "Starscream"],
+        "answer": 1
+    },
+    {
+        "question": "What vehicle does Bumblebee traditionally transform into in G1?",
+        "options": ["Motorcycle", "Truck", "Volkswagen Beetle"],
+        "answer": 2
+    },
+    {
+        "question": "Which Transformer is known for being a scientist?",
+        "options": ["Perceptor", "Brawn", "Hound"],
+        "answer": 0
+    },
+    {
+        "question": "Who is Megatron's ambitious second-in-command in G1?",
+        "options": ["Shockwave", "Starscream", "Thundercracker"],
+        "answer": 1
+    },
+    {
+        "question": "What is Soundwave famous for?",
+        "options": ["Being a medic", "Building weapons", "Communicating and deploying cassette minions"],
+        "answer": 2
+    },
+    {
+        "question": "Which Autobot is known for being a medic?",
+        "options": ["Ratchet", "Jazz", "Ironhide"],
+        "answer": 0
+    },
+    {
+        "question": "Which Transformer is famous for his powerful strength?",
+        "options": ["Wheeljack", "Brawn", "Cliffjumper"],
+        "answer": 1
+    },
+    {
+        "question": "What is the name of Optimus Prime's home planet?",
+        "options": ["Cybertron", "Earth", "Velocitron"],
+        "answer": 0
+    },
+    {
+        "question": "Which Transformer is known for inventing unusual gadgets?",
+        "options": ["Hound", "Prowl", "Wheeljack"],
+        "answer": 2
+    },
+    {
+        "question": "What is the name of the Dinobot leader?",
+        "options": ["Grimlock", "Sludge", "Snarl"],
+        "answer": 0
+    },
+    {
+        "question": "Which Dinobot transforms into a triceratops?",
+        "options": ["Swoop", "Slag", "Grimlock"],
+        "answer": 1
+    },
+    {
+        "question": "Which Dinobot transforms into a pteranodon?",
+        "options": ["Snarl", "Sludge", "Swoop"],
+        "answer": 2
+    },
+    {
+        "question": "What is the combined form of the Constructicons?",
+        "options": ["Devastator", "Bruticus", "Menasor"],
+        "answer": 0
+    },
+    {
+        "question": "Which group combines to form Bruticus?",
+        "options": ["Constructicons", "Combaticons", "Stunticons"],
+        "answer": 1
+    },
+    {
+        "question": "Which group combines to form Menasor?",
+        "options": ["Protectobots", "Aerialbots", "Stunticons"],
+        "answer": 2
+    },
+    {
+        "question": "What is the combined form of the Aerialbots?",
+        "options": ["Superion", "Defensor", "Computron"],
+        "answer": 0
+    },
+    {
+        "question": "Which Transformer is known for his blue and red truck form?",
+        "options": ["Ironhide", "Optimus Prime", "Ultra Magnus"],
+        "answer": 1
+    },
+    {
+        "question": "Which Autobot is known for his racing car alternate mode?",
+        "options": ["Jazz", "Ratchet", "Blaster"],
+        "answer": 0
+    },
+    {
+        "question": "Which Decepticon transforms into a satellite in some versions?",
+        "options": ["Megatron", "Brawl", "Soundwave"],
+        "answer": 2
+    },
+    {
+        "question": "Who is the leader of the Maximals in Beast Wars?",
+        "options": ["Optimus Primal", "Cheetor", "Rhinox"],
+        "answer": 0
+    },
+    {
+        "question": "What animal does Cheetor transform into?",
+        "options": ["Gorilla", "Cheetah", "Rhinoceros"],
+        "answer": 1
+    },
+    {
+        "question": "What animal does Rhinox transform into?",
+        "options": ["Tiger", "Eagle", "Rhinoceros"],
+        "answer": 2
+    },
+    {
+        "question": "What animal does Optimus Primal transform into?",
+        "options": ["Gorilla", "Wolf", "Lion"],
+        "answer": 0
+    },
+    {
+        "question": "Who leads the Predacons in Beast Wars?",
+        "options": ["Terrorsaur", "Megatron", "Waspinator"],
+        "answer": 1
+    },
+    {
+        "question": "What animal does Dinobot transform into?",
+        "options": ["Crocodile", "Eagle", "Velociraptor"],
+        "answer": 2
+    },
+    {
+        "question": "Which Transformer is known as the Autobot City commander?",
+        "options": ["Ultra Magnus", "Bumblebee", "Hound"],
+        "answer": 0
+    },
+    {
+        "question": "What is the name of the ancient giant Transformer who eats planets?",
+        "options": ["Primus", "Unicron", "Omega Supreme"],
+        "answer": 1
+    },
+    {
+        "question": "Who is often described as the creator of the Transformers in many continuities?",
+        "options": ["Megatron", "Quintessa", "Primus"],
+        "answer": 2
+    },
+    {
+        "question": "Which Transformer is known for transforming into a cassette player?",
+        "options": ["Soundwave", "Shockwave", "Blitzwing"],
+        "answer": 0
+    },
+    {
+        "question": "Which cassette minion is a robotic jaguar?",
+        "options": ["Rumble", "Ravage", "Laserbeak"],
+        "answer": 1
+    },
+    {
+        "question": "Which cassette minion transforms into a robotic bird?",
+        "options": ["Frenzy", "Rumble", "Laserbeak"],
+        "answer": 2
+    },
+    {
+        "question": "Which Autobot transforms into a Porsche 935 in G1?",
+        "options": ["Jazz", "Sideswipe", "Tracks"],
+        "answer": 0
+    },
+    {
+        "question": "Which Autobot is known for being a skilled strategist?",
+        "options": ["Brawn", "Prowl", "Cliffjumper"],
+        "answer": 1
+    },
+    {
+        "question": "Which Transformer is famous for his teleportation ability in G1?",
+        "options": ["Ironhide", "Hound", "Skywarp"],
+        "answer": 2
+    },
+    {
+        "question": "Which Decepticon is known for his logical and scientific personality?",
+        "options": ["Shockwave", "Starscream", "Rumble"],
+        "answer": 0
+    },
+    {
+        "question": "What is the name of the Autobot who transforms into a Volkswagen van in G1?",
+        "options": ["Bumblebee", "Huffer", "Gears"],
+        "answer": 1
+    },
+    {
+        "question": "Which Autobot is known for being a construction engineer?",
+        "options": ["Jazz", "Prowl", "Hoist"],
+        "answer": 2
+    },
+    {
+        "question": "Which Transformer transforms into a helicopter in G1?",
+        "options": ["Springer", "Brawn", "Perceptor"],
+        "answer": 0
+    },
+    {
+        "question": "Which Autobot is known for having a triple-changer form?",
+        "options": ["Blaster", "Springer", "Hound"],
+        "answer": 1
+    },
+    {
+        "question": "What are Transformers' home-world inhabitants commonly called?",
+        "options": ["Cybertronians", "Terrans", "Quintessons"],
+        "answer": 0
+    },
+    {
+        "question": "Which Transformer becomes the Autobot Matrix bearer after Optimus Prime in the 1986 movie?",
+        "options": ["Hot Rod", "Kup", "Blurr"],
+        "answer": 0
+    },
+    {
+        "question": "What does Hot Rod become after receiving the Matrix?",
+        "options": ["Rodimus Prime", "Ultra Magnus", "Galvatron"],
+        "answer": 0
+    },
+    {
+        "question": "Who is the Decepticon created from Megatron in the 1986 movie?",
+        "options": ["Cyclonus", "Galvatron", "Scourge"],
+        "answer": 1
+    },
+    {
+        "question": "Which Transformer is known for speaking very quickly?",
+        "options": ["Blurr", "Kup", "Ironhide"],
+        "answer": 0
+    },
+    {
+        "question": "Which Autobot is known for telling old stories?",
+        "options": ["Jazz", "Kup", "Prowl"],
+        "answer": 1
+    },
+    {
+        "question": "What is the name of the planet-sized Autobot in G1?",
+        "options": ["Metroplex", "Trypticon", "Omega Supreme"],
+        "answer": 0
+    },
+    {
+        "question": "Which giant Decepticon transforms into a city?",
+        "options": ["Metroplex", "Fortress Maximus", "Trypticon"],
+        "answer": 2
+    },
+    {
+        "question": "Which Transformer is known for being a powerful Autobot warrior and commander?",
+        "options": ["Ultra Magnus", "Waspinator", "Ravage"],
+        "answer": 0
+    },
+    {
+        "question": "Which Decepticon transforms into a tank and a jet?",
+        "options": ["Starscream", "Blitzwing", "Soundwave"],
+        "answer": 1
+    }
+])
+
     ("What is Optimus Prime's faction?",
      ["Autobot", "Decepticon", "Maximal"], 0),
 
