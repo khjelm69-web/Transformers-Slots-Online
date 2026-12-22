@@ -74,7 +74,7 @@ CAPSULE_ODDS = {
 
 CAPSULE_CONTENTS = {
     "Basic": {"Common": 60, "Rare": 30, "Epic": 10},
-    "Rare": {"Common": 60, "Rare": 30, "Epic" 10},
+    "Rare": {"Common": 60, "Rare": 30, "Epic": 10},
     "Epic": {"Rare": 30, "Epic": 60, "Legendary": 10},
     "Legendary": {"Epic": 30, "Legendary": 60, "Mythic": 10},
     "Mythic": {"Legendary": 30, "Mythic": 60, "Godly": 10},
