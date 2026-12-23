@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V1.5
+# TRANSFORMERS SLOTS ONLINE V1.6
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
