@@ -1897,19 +1897,35 @@ async function loadCollection() {
         if (l) {
 
             l.innerHTML = currentCollection.length
-                ? currentCollection.map(x => `
-                    <div
-                        class="card transformer-card"
-                        data-transformer="${escapeHTML(x.transformer)}"
-                        onclick="openTransformerProfile(this.dataset.transformer)"
-                    >
-                        <strong>${escapeHTML(x.transformer)}</strong>
-                        — ${escapeHTML(x.rarity)}
-                        <p>Quantity: ${x.quantity}</p>
-                        <p class="muted">Click to view profile</p>
-                    </div>
-                `).join("")
-                : "<p>You haven't collected any Transformers yet.</p>";
+    ? currentCollection.map(x => `
+        <div
+            class="card transformer-card"
+            data-transformer="${escapeHTML(x.transformer)}"
+        >
+            <div onclick="openTransformerProfile(this.parentElement.dataset.transformer)">
+                <strong>${escapeHTML(x.transformer)}</strong>
+                — ${escapeHTML(x.rarity)}
+                <p>Quantity: ${x.quantity}</p>
+                <p class="muted">Click to view profile</p>
+            </div>
+
+            ${x.quantity > 1 && x.rarity !== "Godly" ? `
+                <button
+                    class="danger"
+                    onclick="sellDuplicate('${escapeHTML(x.transformer)}')"
+                >
+                    Sell Duplicate (+${{
+                        Common: 10,
+                        Rare: 25,
+                        Epic: 50,
+                        Legendary: 75,
+                        Mythic: 100
+                    }[x.rarity] || 0} Energon)
+                </button>
+            ` : ""}
+        </div>
+    `).join("")
+    : "<p>You haven't collected any Transformers yet.</p>";
         }
 
         ["listingChoice", "showcaseChoice"].forEach(id => {
@@ -1938,6 +1954,50 @@ async function loadCollection() {
 
             if (old) s.value = old;
         });
+
+    } catch (e) {
+        message(e.message);
+    }
+}
+
+async function sellDuplicate(transformer) {
+
+    const item = currentCollection.find(
+        x => x.transformer === transformer
+    );
+
+    if (!item || item.quantity < 2 || item.rarity === "Godly") {
+        return message("You cannot sell this Transformer.");
+    }
+
+    const prices = {
+        Common: 10,
+        Rare: 25,
+        Epic: 50,
+        Legendary: 75,
+        Mythic: 100
+    };
+
+    const reward = prices[item.rarity];
+
+    if (!confirm(
+        "Sell one duplicate " + transformer +
+        " for " + reward + " Energon?"
+    )) return;
+
+    try {
+
+        const d = await api(
+            "/game/sell-duplicate",
+            "POST",
+            {transformer}
+        );
+
+        updateEnergon(d.energon);
+
+        message(d.message);
+
+        await loadCollection();
 
     } catch (e) {
         message(e.message);
