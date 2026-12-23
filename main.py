@@ -1804,7 +1804,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V1.4</footer>
+<footer>Transformers Slots Online • V1.5</footer>
 
 
 <script>
