@@ -1682,10 +1682,10 @@ th,td{padding:8px 5px}
     <h3>Update Log</h3>
 
     <div class="card">
-        <h3>UPDATE 1.6</h3>
-        <p>ADDED CHANGELOGS</p>
-        <p>ADDED BLITZWING TO THE LEGENDARY CATEGORY</p>
-        <p>ADDED METROPLEX TO THE GODLY CATEGORY</p>
+        <h3>UPDATE 1.7</h3>
+        <p>ADDED ARMIES AND RAIDS</p>
+        <p>JOIN AN ARMY OR MAKE ONE WITH YOUR FRIENDS</p>
+        <p>COMPETE IN RAIDS TO EARN ARMY TOKENS</p>
     </div>
 
 </div>
