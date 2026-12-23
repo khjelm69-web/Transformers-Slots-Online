@@ -4363,6 +4363,916 @@ def army_raid_history(player=Depends(current_player)):
     return {"history": rows}
 
 # ============================================================
+# ARMY INTERFACE — UPDATE 1.7
+# ============================================================
+
+ARMY_CSS = r"""
+#page-armies {
+    color: #e8edf5;
+    padding: 16px;
+}
+.army-wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+}
+.army-header {
+    background: linear-gradient(135deg, #172b48, #101722);
+    border: 1px solid #345477;
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 16px;
+}
+.army-header h2 {
+    margin: 0 0 7px;
+    color: #fff;
+    font-size: 25px;
+}
+.army-muted {
+    color: #9eacbd;
+    font-size: 13px;
+}
+.army-card {
+    background: #171f2b;
+    border: 1px solid #303d4e;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 14px;
+}
+.army-card h3 {
+    margin: 0 0 12px;
+    color: #d9e9ff;
+}
+.army-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+}
+.army-stat {
+    background: #101722;
+    border: 1px solid #303d4e;
+    border-radius: 9px;
+    padding: 13px;
+}
+.army-stat strong {
+    display: block;
+    color: #fff;
+    font-size: 21px;
+    margin-top: 5px;
+}
+.army-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+.army-btn {
+    border: 1px solid #456486;
+    background: #243c59;
+    color: #fff;
+    border-radius: 7px;
+    padding: 9px 13px;
+    cursor: pointer;
+    font-weight: 600;
+}
+.army-btn:hover {
+    background: #315477;
+}
+.army-btn.primary {
+    background: #1762a4;
+    border-color: #398bd0;
+}
+.army-btn.danger {
+    background: #702d35;
+    border-color: #a94a55;
+}
+.army-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+.army-input, .army-select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px;
+    margin: 5px 0 10px;
+    border: 1px solid #40536b;
+    border-radius: 7px;
+    background: #0e1621;
+    color: #fff;
+}
+.army-label {
+    display: block;
+    color: #b9c8d9;
+    font-size: 13px;
+    margin-top: 8px;
+}
+.army-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 14px;
+}
+.army-tab {
+    background: #202d3d;
+    color: #cbd8e7;
+    border: 1px solid #3b4c60;
+    padding: 9px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+}
+.army-tab.active {
+    background: #1c5c91;
+    color: #fff;
+    border-color: #4b9bd5;
+}
+.army-panel {
+    display: none;
+}
+.army-panel.active {
+    display: block;
+}
+.army-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    border-bottom: 1px solid #303d4e;
+}
+.army-row:last-child {
+    border-bottom: 0;
+}
+.army-role {
+    color: #83bfff;
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: uppercase;
+}
+.army-message {
+    background: #101722;
+    border: 1px solid #303d4e;
+    border-radius: 8px;
+    padding: 10px;
+    margin: 7px 0;
+    overflow-wrap: anywhere;
+}
+.army-notice {
+    padding: 11px;
+    border-radius: 8px;
+    margin: 10px 0;
+    background: #20364b;
+    color: #d7eaff;
+}
+.army-error {
+    background: #4b242b;
+    color: #ffdce0;
+}
+.army-success {
+    background: #1c4635;
+    color: #d7ffe8;
+}
+.army-small {
+    font-size: 12px;
+    color: #9eacbd;
+}
+.army-empty {
+    color: #9eacbd;
+    padding: 15px 0;
+    text-align: center;
+}
+.army-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.army-table th, .army-table td {
+    text-align: left;
+    padding: 9px;
+    border-bottom: 1px solid #303d4e;
+}
+@media(max-width:600px) {
+    #page-armies { padding: 8px; }
+    .army-card { padding: 12px; }
+    .army-header { padding: 15px; }
+}
+"""
+
+ARMY_HTML = r"""
+<section id="page-armies" class="page" style="display:none;">
+  <div class="army-wrap">
+    <div class="army-header">
+      <h2>⚔️ Armies</h2>
+      <div class="army-muted">Build your army. Upgrade your base. Fight raids together.</div>
+      <div class="army-actions">
+        <button class="army-btn" onclick="loadArmy()">↻ Refresh</button>
+      </div>
+    </div>
+
+    <div id="army-notice" class="army-notice" style="display:none;"></div>
+    <div id="army-content">
+      <div class="army-card">
+        Loading your Army information...
+      </div>
+    </div>
+  </div>
+</section>
+"""
+
+ARMY_JS = r"""
+// ============================================================
+// ARMY INTERFACE JAVASCRIPT
+// ============================================================
+
+let armyData = null;
+let armyCurrentTab = "overview";
+
+function armyNotice(message, error=false) {
+    const el = document.getElementById("army-notice");
+    if (!el) return;
+    el.textContent = message;
+    el.className = "army-notice" + (error ? " army-error" : " army-success");
+    el.style.display = "block";
+    window.setTimeout(() => {
+        if (el) el.style.display = "none";
+    }, 5000);
+}
+
+function armyEscape(value) {
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[ch]);
+}
+
+function armyNumber(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString() : "0";
+}
+
+function armyGet(obj, keys, fallback=null) {
+    for (const key of keys) {
+        if (obj && obj[key] !== undefined && obj[key] !== null) {
+            return obj[key];
+        }
+    }
+    return fallback;
+}
+
+// Uses the website's existing API helper so its existing login
+// and authentication handling are reused.
+async function armyRequest(path, method="GET", body=null) {
+    if (typeof api !== "function") {
+        throw new Error("The website API helper was not found.");
+    }
+    return await api(path, method, body);
+}
+
+async function armyRun(path, method="GET", body=null) {
+    try {
+        const result = await armyRequest(path, method, body);
+        armyNotice("Done.");
+        await loadArmy();
+        return result;
+    } catch (err) {
+        armyNotice(err.message || "The request failed.", true);
+        throw err;
+    }
+}
+
+async function loadArmy() {
+    const content = document.getElementById("army-content");
+    if (!content) return;
+
+    content.innerHTML = '<div class="army-card">Loading Army information...</div>';
+
+    try {
+        armyData = await armyRequest("/api/v1/armies/me");
+        if (!armyData) armyData = {};
+
+        if (!armyData.in_army || !armyData.army) {
+            renderArmyJoin();
+        } else {
+            renderArmyDashboard();
+        }
+    } catch (err) {
+        content.innerHTML =
+            '<div class="army-card army-error">' +
+            armyEscape(err.message || "Could not load Army information.") +
+            '</div><button class="army-btn" onclick="loadArmy()">Try again</button>';
+    }
+}
+
+function renderArmyJoin() {
+    const content = document.getElementById("army-content");
+    content.innerHTML = `
+      <div class="army-card">
+        <h3>You are not in an army</h3>
+        <p class="army-muted">Create your own army or search for an existing one.</p>
+        <label class="army-label">Army name</label>
+        <input class="army-input" id="army-create-name" maxlength="30"
+               placeholder="Enter an army name">
+        <button class="army-btn primary" onclick="armyCreate()">Create Army</button>
+      </div>
+
+      <div class="army-card">
+        <h3>Find an Army</h3>
+        <label class="army-label">Search by name</label>
+        <input class="army-input" id="army-search-name"
+               placeholder="Search armies">
+        <button class="army-btn" onclick="armySearch()">Search</button>
+        <div id="army-search-results"></div>
+      </div>
+    `;
+}
+
+async function armyCreate() {
+    const name = document.getElementById("army-create-name").value.trim();
+    if (!name) return armyNotice("Enter an Army name first.", true);
+
+    try {
+        await armyRequest("/api/v1/armies/create", "POST", {name});
+        armyNotice("Your Army has been created.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not create the Army.", true);
+    }
+}
+
+async function armySearch() {
+    const name = document.getElementById("army-search-name").value.trim();
+    const results = document.getElementById("army-search-results");
+    results.innerHTML = '<div class="army-empty">Searching...</div>';
+
+    try {
+        const data = await armyRequest(
+            "/api/v1/armies/search",
+            "POST",
+            {name}
+        );
+        const armies = Array.isArray(data) ? data :
+            armyGet(data, ["armies", "results"], []);
+
+        if (!Array.isArray(armies) || !armies.length) {
+            results.innerHTML = '<div class="army-empty">No armies found.</div>';
+            return;
+        }
+
+        results.innerHTML = armies.map(a => {
+            const id = armyGet(a, ["id", "army_id"], "");
+            const name = armyGet(a, ["name"], "Unnamed Army");
+            const count = armyGet(a, ["member_count", "members"], "?");
+            return `
+              <div class="army-row">
+                <div>
+                  <strong>${armyEscape(name)}</strong>
+                  <div class="army-small">Members: ${armyEscape(count)}</div>
+                </div>
+                <button class="army-btn primary"
+                  onclick="armyJoin('${armyEscape(id)}')">Join</button>
+              </div>`;
+        }).join("");
+    } catch (err) {
+        results.innerHTML =
+            '<div class="army-notice army-error">' +
+            armyEscape(err.message || "Search failed.") + '</div>';
+    }
+}
+
+async function armyJoin(id) {
+    if (!confirm("Join this Army?")) return;
+    try {
+        await armyRequest("/api/v1/armies/join", "POST", {army_id: id});
+        armyNotice("You joined the Army.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not join this Army.", true);
+    }
+}
+
+function renderArmyDashboard() {
+    const content = document.getElementById("army-content");
+    const data = armyData || {};
+    const army = data.army || {};
+    const members = data.members || [];
+    const proposals = data.proposals || [];
+    const stock = data.merchant_stock || data.stock || [];
+    const treasury = armyGet(data, ["treasury", "army_tokens"],
+        armyGet(army, ["treasury", "tokens"], 0));
+    const name = armyGet(army, ["name"], "Your Army");
+    const rank = armyGet(army, ["rank"], "Bronze");
+    const capacity = armyGet(army, ["capacity", "member_capacity"], 5);
+    const generator = armyGet(army, ["generator_level"], 1);
+    const slots = armyGet(army, ["raid_slots"], 1);
+
+    content.innerHTML = `
+      <div class="army-card">
+        <h3>${armyEscape(name)}</h3>
+        <div class="army-grid">
+          <div class="army-stat"><span class="army-muted">Army Rank</span>
+            <strong>${armyEscape(rank)}</strong></div>
+          <div class="army-stat"><span class="army-muted">Treasury</span>
+            <strong>${armyNumber(treasury)} Tokens</strong></div>
+          <div class="army-stat"><span class="army-muted">Members</span>
+            <strong>${members.length} / ${armyEscape(capacity)}</strong></div>
+          <div class="army-stat"><span class="army-muted">Raid Slots</span>
+            <strong>${armyEscape(slots)}</strong></div>
+          <div class="army-stat"><span class="army-muted">Generator Level</span>
+            <strong>${armyEscape(generator)}</strong></div>
+        </div>
+      </div>
+
+      <div class="army-tabs">
+        <button class="army-tab active" onclick="armyTab('overview',this)">Overview</button>
+        <button class="army-tab" onclick="armyTab('members',this)">Members</button>
+        <button class="army-tab" onclick="armyTab('upgrades',this)">Upgrades</button>
+        <button class="army-tab" onclick="armyTab('raids',this)">Raids</button>
+        <button class="army-tab" onclick="armyTab('merchant',this)">Merchant</button>
+        <button class="army-tab" onclick="armyTab('treasury',this)">Treasury</button>
+        <button class="army-tab" onclick="armyTab('chat',this)">Chat</button>
+      </div>
+
+      <div id="army-panel-overview" class="army-panel active">
+        <div class="army-card">
+          <h3>Army Overview</h3>
+          <p class="army-muted">Work together to earn Army Tokens, improve your Army and take on raids.</p>
+          <div class="army-actions">
+            <button class="army-btn primary" onclick="armyClaimGenerator()">Claim Generator</button>
+            <button class="army-btn" onclick="armyTab('raids')">View Raids</button>
+          </div>
+        </div>
+        <div class="army-card">
+          <h3>Army Rules</h3>
+          <ul class="army-muted">
+            <li>Leaders manage the Army and its members.</li>
+            <li>Commanders and Officers help manage Army activities.</li>
+            <li>Army Tokens are shared through the Treasury.</li>
+            <li>Raids are completed by individual players.</li>
+            <li>Leaving or being kicked starts the joining cooldown.</li>
+          </ul>
+        </div>
+        <div class="army-card">
+          <h3>Army Actions</h3>
+          <div class="army-actions">
+            <button class="army-btn danger" onclick="armyLeave()">Leave Army</button>
+            <button class="army-btn danger" onclick="armyDisband()">Disband Army</button>
+          </div>
+          <div class="army-small">Disbanding is for the Leader and permanently deletes this Army and its data.</div>
+        </div>
+      </div>
+
+      <div id="army-panel-members" class="army-panel">
+        <div class="army-card">
+          <h3>Army Members</h3>
+          <div id="army-members-list">${renderArmyMembers(members)}</div>
+        </div>
+      </div>
+
+      <div id="army-panel-upgrades" class="army-panel">
+        <div class="army-card">
+          <h3>Army Upgrades</h3>
+          <p class="army-muted">Upgrade your Army's capacity, raid slots, generator and rank.</p>
+          <div class="army-actions">
+            <button class="army-btn" onclick="armyUpgrade('capacity')">Upgrade Capacity</button>
+            <button class="army-btn" onclick="armyUpgrade('raid_slots')">Upgrade Raid Slots</button>
+            <button class="army-btn" onclick="armyUpgrade('generator')">Upgrade Generator</button>
+            <button class="army-btn" onclick="armyUpgrade('rank')">Upgrade Rank</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="army-panel-raids" class="army-panel">
+        <div class="army-card">
+          <h3>Army Raids</h3>
+          <p class="army-muted">Choose a raid level and select Transformers for your team.</p>
+          <label class="army-label">Raid level (1–10)</label>
+          <select class="army-select" id="army-raid-level">
+            ${Array.from({length:10},(_,i)=>`<option value="${i+1}">Level ${i+1}</option>`).join("")}
+          </select>
+          <label class="army-label">Team Transformers</label>
+          <input class="army-input" id="army-raid-team"
+                 placeholder="Enter names separated by commas">
+          <button class="army-btn primary" onclick="armyRaid()">Start Raid</button>
+          <div id="army-raid-result"></div>
+        </div>
+        <div class="army-card">
+          <h3>Raid History</h3>
+          <button class="army-btn" onclick="armyLoadRaidHistory()">Load History</button>
+          <div id="army-raid-history"></div>
+        </div>
+      </div>
+
+      <div id="army-panel-merchant" class="army-panel">
+        <div class="army-card">
+          <h3>Army Merchant</h3>
+          <p class="army-muted">Each Army has its own Merchant stock. Purchases use the shared Treasury.</p>
+          <button class="army-btn" onclick="armyLoadMerchant()">Refresh Merchant</button>
+          <div id="army-merchant-stock"></div>
+        </div>
+      </div>
+
+      <div id="army-panel-treasury" class="army-panel">
+        <div class="army-card">
+          <h3>Treasury</h3>
+          <p>Available: <strong>${armyNumber(treasury)} Army Tokens</strong></p>
+          <label class="army-label">Propose spending (Officers)</label>
+          <input class="army-input" type="number" min="1" id="army-proposal-amount" placeholder="Amount">
+          <input class="army-input" id="army-proposal-purpose" maxlength="150" placeholder="What is it for?">
+          <button class="army-btn" onclick="armyPropose()">Submit Proposal</button>
+
+          <hr>
+          <h3>Direct Spending (Leader / Commander)</h3>
+          <input class="army-input" type="number" min="1" id="army-spend-amount" placeholder="Amount">
+          <input class="army-input" id="army-spend-purpose" maxlength="150" placeholder="Purpose">
+          <button class="army-btn" onclick="armySpend()">Spend Treasury Tokens</button>
+
+          <hr>
+          <h3>Distribute Tokens (Leader)</h3>
+          <input class="army-input" type="number" min="1" id="army-distribute-player" placeholder="Player ID">
+          <input class="army-input" type="number" min="1" id="army-distribute-amount" placeholder="Amount">
+          <button class="army-btn" onclick="armyDistribute()">Distribute</button>
+        </div>
+        <div class="army-card">
+          <h3>Spending Proposals</h3>
+          <div id="army-proposals-list">${renderArmyProposals(proposals)}</div>
+        </div>
+      </div>
+
+      <div id="army-panel-chat" class="army-panel">
+        <div class="army-card">
+          <h3>Army Chat</h3>
+          <button class="army-btn" onclick="armyLoadChat()">Refresh Chat</button>
+          <div id="army-chat-messages"></div>
+          <label class="army-label">Message</label>
+          <input class="army-input" id="army-chat-input" maxlength="300"
+                 placeholder="Write a message...">
+          <button class="army-btn primary" onclick="armySendChat()">Send</button>
+        </div>
+      </div>
+    `;
+
+    armyTab(armyCurrentTab);
+}
+
+function renderArmyMembers(members) {
+    if (!Array.isArray(members) || !members.length) {
+        return '<div class="army-empty">No member information available.</div>';
+    }
+
+    return members.map(member => {
+        const id = armyGet(member, ["player_id", "id"], "");
+        const name = armyGet(member, ["username", "name"], "Player");
+        const role = armyGet(member, ["role"], "Soldier");
+        const isLeader = String(role).toLowerCase() === "leader";
+
+        return `
+          <div class="army-row">
+            <div>
+              <strong>${armyEscape(name)}</strong>
+              <div class="army-role">${armyEscape(role)}</div>
+              <div class="army-small">Player ID: ${armyEscape(id)}</div>
+            </div>
+            ${isLeader ? "" : `
+              <div class="army-actions">
+                <select class="army-select" id="army-role-${armyEscape(id)}">
+                  <option value="Soldier">Soldier</option>
+                  <option value="Officer">Officer</option>
+                  <option value="Commander">Commander</option>
+                </select>
+                <button class="army-btn" onclick="armyChangeRole('${armyEscape(id)}')">Change Role</button>
+                <button class="army-btn danger" onclick="armyKick('${armyEscape(id)}')">Kick</button>
+              </div>`}
+          </div>`;
+    }).join("");
+}
+
+function renderArmyProposals(proposals) {
+    if (!Array.isArray(proposals) || !proposals.length) {
+        return '<div class="army-empty">No pending proposals.</div>';
+    }
+
+    return proposals.map(p => {
+        const id = armyGet(p, ["id", "proposal_id"], "");
+        const amount = armyGet(p, ["amount"], 0);
+        const purpose = armyGet(p, ["purpose"], "No purpose provided");
+        return `
+          <div class="army-message">
+            <strong>${armyNumber(amount)} Tokens</strong>
+            <div>${armyEscape(purpose)}</div>
+            <div class="army-actions">
+              <button class="army-btn primary" onclick="armyProposalAction('${armyEscape(id)}','approve')">Approve</button>
+              <button class="army-btn danger" onclick="armyProposalAction('${armyEscape(id)}','reject')">Reject</button>
+            </div>
+          </div>`;
+    }).join("");
+}
+
+function armyTab(name, button=null) {
+    armyCurrentTab = name;
+    document.querySelectorAll("#page-armies .army-panel").forEach(el => {
+        el.classList.remove("active");
+    });
+    document.querySelectorAll("#page-armies .army-tab").forEach(el => {
+        el.classList.remove("active");
+    });
+
+    const panel = document.getElementById("army-panel-" + name);
+    if (panel) panel.classList.add("active");
+    if (button) button.classList.add("active");
+
+    if (name === "merchant") armyLoadMerchant();
+    if (name === "chat") armyLoadChat();
+    if (name === "raids") armyLoadRaidHistory();
+}
+
+async function armyLeave() {
+    if (!confirm("Leave this Army? You will have a 6-hour cooldown before joining another Army.")) return;
+    try {
+        await armyRequest("/api/v1/armies/leave", "POST", {});
+        armyNotice("You left the Army.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not leave the Army.", true);
+    }
+}
+
+async function armyDisband() {
+    if (!confirm("WARNING: Disband this Army? This permanently deletes its members, Treasury, upgrades, Merchant stock, chat and raid history.")) return;
+    if (!confirm("Are you absolutely sure? This cannot be undone.")) return;
+    try {
+        await armyRequest("/api/v1/armies/disband", "POST", {});
+        armyNotice("Army disbanded.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not disband the Army.", true);
+    }
+}
+
+async function armyChangeRole(player_id) {
+    const select = document.getElementById("army-role-" + player_id);
+    if (!select) return;
+    try {
+        await armyRequest("/api/v1/armies/role", "POST", {
+            player_id: Number(player_id),
+            role: select.value
+        });
+        armyNotice("Member role updated.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not change role.", true);
+    }
+}
+
+async function armyKick(player_id) {
+    if (!confirm("Kick this member from the Army?")) return;
+    try {
+        await armyRequest("/api/v1/armies/kick", "POST", {
+            player_id: Number(player_id)
+        });
+        armyNotice("Member kicked.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not kick member.", true);
+    }
+}
+
+async function armyUpgrade(upgrade) {
+    if (!confirm("Purchase the " + upgrade.replace("_", " ") + " upgrade using Army Tokens?")) return;
+    try {
+        await armyRequest("/api/v1/armies/upgrade", "POST", {upgrade});
+        armyNotice("Upgrade purchased.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Upgrade failed.", true);
+    }
+}
+
+async function armyClaimGenerator() {
+    try {
+        const result = await armyRequest("/api/v1/armies/generator-claim", "POST", {});
+        armyNotice(armyGet(result, ["message"], "Generator reward claimed."));
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Generator claim failed.", true);
+    }
+}
+
+async function armyPropose() {
+    const amount = Number(document.getElementById("army-proposal-amount").value);
+    const purpose = document.getElementById("army-proposal-purpose").value.trim();
+    if (!amount || amount < 1 || !purpose) {
+        return armyNotice("Enter an amount and purpose.", true);
+    }
+    try {
+        await armyRequest("/api/v1/armies/proposals", "POST", {amount, purpose});
+        armyNotice("Proposal submitted.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Could not submit proposal.", true);
+    }
+}
+
+async function armySpend() {
+    const amount = Number(document.getElementById("army-spend-amount").value);
+    const purpose = document.getElementById("army-spend-purpose").value.trim();
+    if (!amount || amount < 1 || !purpose) {
+        return armyNotice("Enter an amount and purpose.", true);
+    }
+    if (!confirm("Spend " + amount + " Army Tokens?")) return;
+    try {
+        await armyRequest("/api/v1/armies/spend", "POST", {amount, purpose});
+        armyNotice("Treasury spending completed.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Spending failed.", true);
+    }
+}
+
+async function armyDistribute() {
+    const player_id = Number(document.getElementById("army-distribute-player").value);
+    const amount = Number(document.getElementById("army-distribute-amount").value);
+    if (!player_id || !amount || amount < 1) {
+        return armyNotice("Enter a valid Player ID and amount.", true);
+    }
+    if (!confirm("Distribute " + amount + " Army Tokens to player " + player_id + "?")) return;
+    try {
+        await armyRequest("/api/v1/armies/distribute", "POST", {player_id, amount});
+        armyNotice("Tokens distributed.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Distribution failed.", true);
+    }
+}
+
+async function armyProposalAction(id, action) {
+    if (!confirm(action === "approve" ? "Approve this proposal?" : "Reject this proposal?")) return;
+    try {
+        await armyRequest("/api/v1/armies/proposals/" + id + "/" + action, "POST", {});
+        armyNotice("Proposal " + action + "d.");
+        await loadArmy();
+    } catch (err) {
+        armyNotice(err.message || "Proposal action failed.", true);
+    }
+}
+
+async function armyLoadMerchant() {
+    const el = document.getElementById("army-merchant-stock");
+    if (!el) return;
+    el.innerHTML = '<div class="army-empty">Loading Merchant...</div>';
+
+    try {
+        const data = await armyRequest("/api/v1/armies/merchant");
+        const stock = armyGet(data, ["merchant_stock", "stock", "items"], []);
+        if (!Array.isArray(stock) || !stock.length) {
+            el.innerHTML = '<div class="army-empty">No Merchant items available.</div>';
+            return;
+        }
+
+        el.innerHTML = stock.map((item, index) => {
+            const transformer = armyGet(item, ["transformer", "name"], "Unknown Transformer");
+            const rarity = armyGet(item, ["rarity"], "Unknown");
+            const price = armyGet(item, ["price", "cost"], 0);
+            return `
+              <div class="army-row">
+                <div>
+                  <strong>${armyEscape(transformer)}</strong>
+                  <div class="army-small">${armyEscape(rarity)} · ${armyNumber(price)} Army Tokens</div>
+                </div>
+                <button class="army-btn primary"
+                  onclick="armyBuyMerchant('${armyEscape(transformer)}')">Buy</button>
+              </div>`;
+        }).join("");
+    } catch (err) {
+        el.innerHTML = '<div class="army-notice army-error">' +
+            armyEscape(err.message || "Could not load Merchant.") + '</div>';
+    }
+}
+
+async function armyBuyMerchant(transformer) {
+    if (!confirm("Buy " + transformer + " using the Army Treasury?")) return;
+    try {
+        await armyRequest("/api/v1/armies/merchant/buy", "POST", {transformer});
+        armyNotice("Merchant purchase completed.");
+        await loadArmy();
+        armyLoadMerchant();
+    } catch (err) {
+        armyNotice(err.message || "Purchase failed.", true);
+    }
+}
+
+async function armyRaid() {
+    const level = Number(document.getElementById("army-raid-level").value);
+    const rawTeam = document.getElementById("army-raid-team").value;
+    const team = rawTeam.split(",").map(x => x.trim()).filter(Boolean);
+    const resultEl = document.getElementById("army-raid-result");
+
+    if (!team.length) {
+        return armyNotice("Enter at least one Transformer for your team.", true);
+    }
+
+    resultEl.innerHTML = '<div class="army-empty">Starting raid...</div>';
+
+    try {
+        const result = await armyRequest("/api/v1/armies/raid", "POST", {
+            level,
+            team
+        });
+
+        const won = armyGet(result, ["won", "success"], false);
+        const message = armyGet(result, ["message", "result"], won ? "Raid won!" : "Raid completed.");
+        resultEl.innerHTML = `
+          <div class="army-notice ${won ? "army-success" : ""}">
+            <strong>${armyEscape(message)}</strong>
+            <div class="army-small">
+              ${armyEscape(armyGet(result, ["reward"], 0))} reward ·
+              ${armyEscape(armyGet(result, ["chance"], "—"))} chance
+            </div>
+          </div>`;
+        await loadArmy();
+        armyLoadRaidHistory();
+    } catch (err) {
+        resultEl.innerHTML = '<div class="army-notice army-error">' +
+            armyEscape(err.message || "Raid failed.") + '</div>';
+    }
+}
+
+async function armyLoadRaidHistory() {
+    const el = document.getElementById("army-raid-history");
+    if (!el) return;
+    el.innerHTML = '<div class="army-empty">Loading raid history...</div>';
+
+    try {
+        const data = await armyRequest("/api/v1/armies/raids/history");
+        const history = armyGet(data, ["history"], []);
+        if (!Array.isArray(history) || !history.length) {
+            el.innerHTML = '<div class="army-empty">No raids completed yet.</div>';
+            return;
+        }
+        el.innerHTML = history.map(r => `
+          <div class="army-message">
+            <strong>Raid Level ${armyEscape(armyGet(r, ["level"], "?"))}</strong>
+            <div class="army-small">
+              ${armyEscape(armyGet(r, ["result", "status"], "Completed"))}
+              · Reward: ${armyNumber(armyGet(r, ["reward"], 0))}
+            </div>
+          </div>`).join("");
+    } catch (err) {
+        el.innerHTML = '<div class="army-notice army-error">' +
+            armyEscape(err.message || "Could not load raid history.") + '</div>';
+    }
+}
+
+async function armyLoadChat() {
+    const el = document.getElementById("army-chat-messages");
+    if (!el) return;
+    el.innerHTML = '<div class="army-empty">Loading chat...</div>';
+
+    try {
+        const data = await armyRequest("/api/v1/armies/chat");
+        const messages = armyGet(data, ["messages", "chat"], []);
+        if (!Array.isArray(messages) || !messages.length) {
+            el.innerHTML = '<div class="army-empty">No messages yet. Start the conversation!</div>';
+            return;
+        }
+        el.innerHTML = messages.map(m => `
+          <div class="army-message">
+            <strong>${armyEscape(armyGet(m, ["username", "name"], "Player"))}</strong>
+            <div>${armyEscape(armyGet(m, ["message", "content"], ""))}</div>
+            <div class="army-small">${armyEscape(armyGet(m, ["created_at", "time"], ""))}</div>
+          </div>`).join("");
+    } catch (err) {
+        el.innerHTML = '<div class="army-notice army-error">' +
+            armyEscape(err.message || "Could not load chat.") + '</div>';
+    }
+}
+
+async function armySendChat() {
+    const input = document.getElementById("army-chat-input");
+    const message = input.value.trim();
+    if (!message) return;
+    if (message.length > 300) return armyNotice("Messages are limited to 300 characters.", true);
+
+    try {
+        await armyRequest("/api/v1/armies/chat", "POST", {message});
+        input.value = "";
+        await armyLoadChat();
+    } catch (err) {
+        armyNotice(err.message || "Could not send message.", true);
+    }
+}
+
+// Make sure the Army page loads whenever the existing navigation
+// switches to the armies page.
+document.addEventListener("click", function(event) {
+    const target = event.target.closest('[onclick*="showPage"]');
+    if (target && target.getAttribute("onclick").includes('"armies"')) {
+        window.setTimeout(loadArmy, 100);
+    }
+});
+"""
+
+# ============================================================
 # ADD THE ARMY INTERFACE TO THE EXISTING WEBSITE
 # ============================================================
 
