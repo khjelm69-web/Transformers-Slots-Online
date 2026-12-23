@@ -2830,8 +2830,8 @@ from datetime import datetime, timezone
 ARMY_RANKS = ["Bronze", "Silver", "Gold"]
 
 ARMY_RANK_COSTS = {
-    "Bronze": 250,  # Cost to upgrade to Silver
-    "Silver": 500   # Cost to upgrade to Gold
+    "Bronze": 1000,  # Cost to upgrade to Silver
+    "Silver": 5000   # Cost to upgrade to Gold
 }
 
 ARMY_RANK_ODDS = {
@@ -2852,23 +2852,23 @@ ARMY_RANK_ODDS = {
 ARMY_MERCHANT_REFRESH = 24 * 60 * 60
 
 ARMY_MERCHANT_PRICES = {
-    "Common": 20,
-    "Rare": 35,
-    "Epic": 60,
-    "Legendary": 100,
-    "Mythic": 160,
-    "Godly": 250
+    "Common": 50,
+    "Rare": 100,
+    "Epic": 175,
+    "Legendary": 250,
+    "Mythic": 500,
+    "Godly": 1000
 }
 
-ARMY_GENERATOR_MAX_LEVEL = 5
-ARMY_GENERATOR_BONUS_PER_LEVEL = 10
+ARMY_GENERATOR_MAX_LEVEL = 8
+ARMY_GENERATOR_BONUS_PER_LEVEL = 20
 
 ARMY_MAX_CAPACITY = 25
 ARMY_START_CAPACITY = 5
 ARMY_START_RAID_SLOTS = 1
 
 ARMY_CHAT_LIMIT = 300
-ARMY_LEAVE_COOLDOWN = 6 * 60 * 60
+ARMY_LEAVE_COOLDOWN = 1 * 60 *
 
 ARMY_CAPACITY_COSTS = {
     10: 100,
@@ -2878,10 +2878,10 @@ ARMY_CAPACITY_COSTS = {
 }
 
 ARMY_RAID_SLOT_COSTS = {
-    2: 150,
-    3: 250,
-    4: 400,
-    5: 600
+    2: 100,
+    3: 300,
+    4: 750,
+    5: 1000
 }
 
 ARMY_RAID_REWARDS = {
@@ -3898,7 +3898,7 @@ def upgrade_army(
                 raise HTTPException(400, "The Energon Generator is already at maximum level.")
 
             new_level = member["generator_level"] + 1
-            cost = new_level * 100
+            cost = new_level * 1000
 
             if treasury < cost:
                 raise HTTPException(400, f"This upgrade costs {cost} Army Tokens.")
