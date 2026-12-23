@@ -1674,6 +1674,18 @@ th,td{padding:8px 5px}
 </section>
 
 
+<div class="card">
+    <h3>Update Log</h3>
+
+    <div class="card">
+        <h3>UPDATE 1.6</h3>
+        <p>ADDED CHANGELOGS</p>
+        <p>ADDED BLITZWING TO THE LEGENDARY CATEGORY</p>
+        <p>ADDED METROPLEX TO THE GODLY CATEGORY</p>
+    </div>
+
+</div>
+
 <section id="spin" class="panel">
 <h2>Energon Slots</h2>
 <p>Each spin costs 50 Energon.</p>
