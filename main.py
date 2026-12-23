@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V1.7
+# TRANSFORMERS SLOTS ONLINE V1.8
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -1600,7 +1600,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v1.7</span></h1>
+<h1>Transformers Slots <span class="version">v1.8</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -1672,7 +1672,7 @@ th,td{padding:8px 5px}
     <h3>Update Log</h3>
 
     <div class="card">
-        <h3>UPDATE 1.7</h3>
+        <h3>UPDATE 1.8</h3>
         <p>ADDED ARMIES AND RAIDS</p>
         <p>JOIN AN ARMY OR MAKE ONE WITH YOUR FRIENDS</p>
         <p>COMPETE IN RAIDS TO EARN ARMY TOKENS</p>
@@ -1810,7 +1810,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V1.7</footer>
+<footer>Transformers Slots Online • V1.8</footer>
 
 
 <script>
