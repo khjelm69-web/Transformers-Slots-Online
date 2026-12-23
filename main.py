@@ -49,11 +49,11 @@ SELL_PRICES = {
 
 BOTS = {
     "Common": [
-        "Hound", "Brawn", "Blaster", "Perceptor", "Kup"
+        "Hound", "Brawn", "Blaster", "Perceptor", "Kup", "Spyglass", "Spectro"
     ],
     "Rare": [
         "Sideswipe", "Jetfire", "Springer",
-        "Skywarp", "Thundercracker"
+        "Skywarp", "Thundercracker", "Viewfinder"
     ],
     "Epic": [
         "Wheeljack", "Arcee", "Ultra Magnus",
@@ -100,12 +100,15 @@ PROFILE_STATS = {
     "Blaster": (65, 60, 65, 60, 75),
     "Perceptor": (35, 40, 100, 50, 70),
     "Kup": (70, 45, 75, 70, 60),
+    "Spyglass": (50, 45, 70, 45, 50),
+    "Spectro": (45, 50, 70, 50, 45),
 
     "Sideswipe": (75, 85, 50, 65, 70),
     "Jetfire": (85, 80, 85, 85, 90),
     "Springer": (80, 75, 65, 80, 75),
     "Skywarp": (65, 90, 65, 65, 80),
     "Thundercracker": (70, 80, 65, 70, 80),
+    "Viewfinder": (70, 50, 45, 50, 70),
 
     "Wheeljack": (55, 55, 95, 60, 75),
     "Arcee": (65, 90, 70, 65, 75),
@@ -135,12 +138,15 @@ PROFILE_DESCRIPTIONS = {
     "Blaster": "An Autobot communications specialist with a love of music.",
     "Perceptor": "An exceptionally intelligent Autobot scientist and researcher.",
     "Kup": "An experienced Autobot veteran with extensive battlefield knowledge.",
+    "Spyglass": "A not so bright decepticon camera enthusiast",
+    "Spectro": "A short tempered decepticon camera enthusiast",
 
     "Sideswipe": "A fast and confident Autobot warrior.",
     "Jetfire": "A powerful flying Autobot with advanced technology.",
     "Springer": "A versatile Autobot Wrecker capable of taking multiple forms.",
     "Skywarp": "A Decepticon seeker known for teleportation.",
     "Thundercracker": "A powerful Decepticon seeker with aerial combat skills.",
+    "Viewfinder": "An intelligent decepticon camera part always babysitting Spyglass and Spectro",
 
     "Wheeljack": "An inventive Autobot engineer and creator.",
     "Arcee": "A skilled Autobot warrior known for speed and agility.",
