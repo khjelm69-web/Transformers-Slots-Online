@@ -64,13 +64,13 @@ BOTS = {
     ],
     "Legendary": [
         "Ratchet", "Ironhide", "Shockwave",
-        "Jazz", "Soundwave"
+        "Jazz", "Soundwave", "Blitzwing"
     ],
     "Mythic": [
         "Optimus Prime", "Megatron", "Bumblebee",
         "Starscream", "Grimlock"
     ],
-    "Godly": ["Unicron"]
+    "Godly": ["Unicron", "Metroplex"]
 }
 
 CAPSULE_ODDS = {
@@ -125,6 +125,7 @@ PROFILE_STATS = {
     "Shockwave": (75, 55, 100, 85, 95),
     "Jazz": (65, 90, 75, 65, 75),
     "Soundwave": (70, 65, 95, 85, 90),
+    "Blitzwing": (80, 80, 80, 80, 100),
 
     "Optimus Prime": (100, 75, 95, 100, 95),
     "Megatron": (100, 80, 90, 100, 100),
@@ -132,7 +133,8 @@ PROFILE_STATS = {
     "Starscream": (80, 95, 85, 75, 90),
     "Grimlock": (100, 55, 55, 100, 95),
 
-    "Unicron": (100, 70, 100, 100, 100)
+    "Unicron": (100, 70, 100, 100, 100),
+    "Metroplex": (100, 80, 90, 100, 100)
 }
 
 PROFILE_DESCRIPTIONS = {
@@ -163,13 +165,15 @@ PROFILE_DESCRIPTIONS = {
     "Shockwave": "A logical Decepticon scientist.",
     "Jazz": "A stylish Autobot specialist known for adaptability.",
     "Soundwave": "A loyal Decepticon communications officer.",
+    "Blitzwing": "An ambitious Decepticon triple changer with high strengths",
 
     "Optimus Prime": "The noble leader of the Autobots, dedicated to protecting freedom.",
     "Megatron": "The ruthless leader of the Decepticons.",
     "Bumblebee": "A courageous Autobot scout known for determination.",
     "Starscream": "An ambitious Decepticon seeker.",
     "Grimlock": "The mighty leader of the Dinobots.",
-    "Unicron": "A colossal cosmic entity capable of consuming entire worlds."
+    "Unicron": "A colossal cosmic entity capable of consuming entire worlds.",
+    "Metroplex": "The Autobot titan that transforms into the famed Autobot city"
 }
 
 PROFILE_IMAGE_PAGES = {
