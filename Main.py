@@ -519,6 +519,9 @@ class OfferRequest(BaseModel):
 class ShowcaseRequest(BaseModel):
     transformer: str
 
+class SellDuplicateRequest(BaseModel):
+    transformer: str
+
 
 # ============================================================
 # COLLECTION HELPERS
