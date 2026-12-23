@@ -34,6 +34,13 @@ HOURLY_REWARD = 100
 HOURLY_SECONDS = 3600
 SPIN_COST = 50
 QUIZ_REWARD = 50
+SELL_PRICES = {
+    "Common": 10,
+    "Rare": 25,
+    "Epic": 50,
+    "Legendary": 75,
+    "Mythic": 100
+}
 
 
 # ============================================================
