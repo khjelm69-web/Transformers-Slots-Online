@@ -4557,7 +4557,7 @@ ARMY_CSS = r"""
 """
 
 ARMY_HTML = r"""
-<section id="page-armies" class="page" style="display:none;">
+<section id="page-armies" class="panel" style="display:none;">
   <div class="army-wrap">
     <div class="army-header">
       <h2>⚔️ Armies</h2>
