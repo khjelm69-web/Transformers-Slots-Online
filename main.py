@@ -717,6 +717,72 @@ def collection(player=Depends(current_player)):
 
     return {"collection": items}
 
+@app.post("/api/v1/game/sell-duplicate")
+def sell_duplicate(
+    data: SellDuplicateRequest,
+    player=Depends(current_player)
+):
+    transformer = data.transformer.strip()
+
+    with db() as con:
+
+        player_row = con.execute("""
+            SELECT energon
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        item = con.execute("""
+            SELECT rarity, quantity
+            FROM collection
+            WHERE player_id = %s
+            AND transformer = %s
+            FOR UPDATE
+        """, (player["id"], transformer)).fetchone()
+
+        if not item:
+            raise HTTPException(404, "You don't own that Transformer.")
+
+        if item["rarity"] == "Godly":
+            raise HTTPException(400, "Godly Transformers cannot be sold.")
+
+        if item["quantity"] < 2:
+            raise HTTPException(
+                400,
+                "You must own at least two copies to sell a duplicate."
+            )
+
+        reward = SELL_PRICES.get(item["rarity"])
+
+        if reward is None:
+            raise HTTPException(400, "This Transformer cannot be sold.")
+
+        new_quantity = item["quantity"] - 1
+        new_balance = player_row["energon"] + reward
+
+        con.execute("""
+            UPDATE collection
+            SET quantity = quantity - 1
+            WHERE player_id = %s
+            AND transformer = %s
+        """, (player["id"], transformer))
+
+        con.execute("""
+            UPDATE players
+            SET energon = %s
+            WHERE id = %s
+        """, (new_balance, player["id"]))
+
+    return {
+        "message": f"Sold one {transformer} for {reward} Energon.",
+        "transformer": transformer,
+        "rarity": item["rarity"],
+        "reward": reward,
+        "quantity": new_quantity,
+        "energon": new_balance
+    }
+
 
 # ============================================================
 # TRANSFORMER PROFILE ROUTE
