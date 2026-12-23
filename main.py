@@ -5304,7 +5304,7 @@ WEB_PAGE = WEB_PAGE.replace(
 WEB_PAGE = WEB_PAGE.replace(
     'if (page === "collection") loadCollection();',
     'if (page === "collection") loadCollection();\n'
-    '    if (page === "armies") loadArmy();'
+'    if (page === "page-armies") loadArmy();'
 )
 
 WEB_PAGE = WEB_PAGE.replace("v1.6", "v1.7").replace("V1.6", "V1.7")
