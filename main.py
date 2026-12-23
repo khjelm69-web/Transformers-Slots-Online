@@ -4,6 +4,9 @@ import random
 import secrets
 import hashlib
 import hmac
+import json
+import urllib.parse
+import urllib.request
 
 import psycopg
 from psycopg.rows import dict_row
@@ -16,7 +19,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V1.4
+# TRANSFORMERS SLOTS ONLINE V1.5
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -529,6 +532,10 @@ class SellDuplicateRequest(BaseModel):
     transformer: str
 
 
+class MassSpinRequest(BaseModel):
+    count: int
+
+
 # ============================================================
 # COLLECTION HELPERS
 # ============================================================
@@ -790,6 +797,63 @@ def sell_duplicate(
     }
 
 
+@app.post("/api/v1/game/sell-all-duplicates")
+def sell_all_duplicates(
+    data: SellDuplicateRequest,
+    player=Depends(current_player)
+):
+    transformer = data.transformer.strip()
+
+    with db() as con:
+        player_row = con.execute("""
+            SELECT energon
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        item = con.execute("""
+            SELECT rarity, quantity
+            FROM collection
+            WHERE player_id = %s AND transformer = %s
+            FOR UPDATE
+        """, (player["id"], transformer)).fetchone()
+
+        if not item:
+            raise HTTPException(404, "You don't own that Transformer.")
+        if item["rarity"] == "Godly":
+            raise HTTPException(400, "Godly Transformers cannot be sold.")
+        if item["quantity"] < 2:
+            raise HTTPException(400, "You must own at least two copies to sell duplicates.")
+
+        price = SELL_PRICES.get(item["rarity"])
+        if price is None:
+            raise HTTPException(400, "This Transformer cannot be sold.")
+
+        sold_quantity = item["quantity"] - 1
+        reward = sold_quantity * price
+        new_balance = player_row["energon"] + reward
+
+        con.execute("""
+            UPDATE collection SET quantity = 1
+            WHERE player_id = %s AND transformer = %s
+        """, (player["id"], transformer))
+        con.execute("""
+            UPDATE players SET energon = %s
+            WHERE id = %s
+        """, (new_balance, player["id"]))
+
+    return {
+        "message": f"Sold {sold_quantity} duplicate {transformer}(s) for {reward} Energon. One copy was kept.",
+        "transformer": transformer,
+        "rarity": item["rarity"],
+        "sold_quantity": sold_quantity,
+        "kept_quantity": 1,
+        "reward": reward,
+        "energon": new_balance
+    }
+
+
 # ============================================================
 # TRANSFORMER PROFILE ROUTE
 # ============================================================
@@ -833,6 +897,50 @@ def transformer_profile(
             "Firepower": stats[4]
         }
     }
+
+
+@app.get("/api/v1/player/transformers/{transformer}/image")
+def transformer_image(transformer: str, player=Depends(current_player)):
+    if not rarity_of(transformer):
+        raise HTTPException(404, "Transformer not found.")
+
+    # Only fetch profile images for Transformers in the game's catalogue.
+    base = "https://tfwiki.net/api.php?"
+    headers = {"User-Agent": "TransformersSlotsOnline/1.5 (character profile image lookup)"}
+
+    try:
+        search_params = urllib.parse.urlencode({
+            "action": "query", "format": "json", "list": "search",
+            "srsearch": transformer, "srlimit": 1
+        })
+        request = urllib.request.Request(base + search_params, headers=headers)
+        with urllib.request.urlopen(request, timeout=8) as response:
+            search_data = json.loads(response.read().decode("utf-8"))
+
+        results = search_data.get("query", {}).get("search", [])
+        page_title = results[0].get("title") if results else transformer
+
+        image_params = urllib.parse.urlencode({
+            "action": "query", "format": "json", "redirects": 1,
+            "prop": "pageimages", "piprop": "thumbnail",
+            "pithumbsize": 600, "titles": page_title
+        })
+        request = urllib.request.Request(base + image_params, headers=headers)
+        with urllib.request.urlopen(request, timeout=8) as response:
+            image_data = json.loads(response.read().decode("utf-8"))
+
+        pages = image_data.get("query", {}).get("pages", {})
+        for page in pages.values():
+            thumbnail = page.get("thumbnail", {})
+            if thumbnail.get("source"):
+                return {
+                    "image_url": thumbnail["source"],
+                    "source_url": "https://tfwiki.net/wiki/" + urllib.parse.quote(page.get("title", page_title).replace(" ", "_"))
+                }
+    except Exception:
+        pass
+
+    return {"image_url": None, "source_url": None}
 
 
 # ============================================================
@@ -925,6 +1033,50 @@ def spin(player=Depends(current_player)):
         "transformer": transformer,
         "rarity": rarity,
         "quantity": item["quantity"],
+        "energon": balance
+    }
+
+
+@app.post("/api/v1/game/spin-multiple")
+def spin_multiple(data: MassSpinRequest, player=Depends(current_player)):
+    if data.count not in (10, 50, 100):
+        raise HTTPException(400, "Choose 10, 50 or 100 spins.")
+
+    total_cost = SPIN_COST * data.count
+    results = []
+
+    with db() as con:
+        row = con.execute("""
+            SELECT energon
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        if row["energon"] < total_cost:
+            raise HTTPException(400, f"You need {total_cost} Energon for {data.count} spins.")
+
+        for _ in range(data.count):
+            capsule = weighted_choice(CAPSULE_ODDS)
+            rarity = weighted_choice(CAPSULE_CONTENTS[capsule])
+            transformer = random.choice(BOTS[rarity])
+            add_bot(con, player["id"], transformer)
+            results.append({
+                "capsule": capsule,
+                "transformer": transformer,
+                "rarity": rarity
+            })
+
+        balance = row["energon"] - total_cost
+        con.execute("""
+            UPDATE players SET energon = %s
+            WHERE id = %s
+        """, (balance, player["id"]))
+
+    return {
+        "count": data.count,
+        "total_cost": total_cost,
+        "spins": results,
         "energon": balance
     }
 
@@ -1530,6 +1682,13 @@ th,td{padding:8px 5px}
 <h3>CAPSULE MACHINE</h3>
 <p>Ready to roll?</p>
 <button id="spinButton" onclick="spin()">SPIN — 50 ENERGON</button>
+<div style="margin-top:16px">
+    <h3>Mass Slots</h3>
+    <p class="muted">Open multiple capsules at once. Each spin still costs 50 Energon.</p>
+    <button class="secondary" onclick="massSpin(10)">10 Spins — 500 Energon</button>
+    <button class="secondary" onclick="massSpin(50)">50 Spins — 2,500 Energon</button>
+    <button class="secondary" onclick="massSpin(100)">100 Spins — 5,000 Energon</button>
+</div>
 <div id="spinResult"></div>
 </div>
 
@@ -1894,6 +2053,48 @@ async function spin() {
 }
 
 
+async function massSpin(count) {
+    const result = document.getElementById("spinResult");
+    const buttons = Array.from(document.querySelectorAll('#spin button'));
+    const cost = count * 50;
+
+    if (!confirm("Open " + count + " capsules for " + cost.toLocaleString() + " Energon?")) return;
+
+    buttons.forEach(button => button.disabled = true);
+    result.textContent = "Opening " + count + " capsules...";
+
+    try {
+        const d = await api("/game/spin-multiple", "POST", {count});
+        updateEnergon(d.energon);
+
+        const totals = {};
+        d.spins.forEach(item => {
+            const key = item.transformer + " (" + item.rarity + ")";
+            totals[key] = (totals[key] || 0) + 1;
+        });
+
+        const summary = Object.entries(totals)
+            .sort((a, b) => b[1] - a[1])
+            .map(([name, quantity]) => `<li>${escapeHTML(name)} ×${quantity}</li>`)
+            .join("");
+
+        result.innerHTML = `
+            <div class="result">
+                <h3>Mass opening complete!</h3>
+                <p>Opened ${d.count} capsules for ${d.total_cost.toLocaleString()} Energon.</p>
+                <p>Remaining Energon: ${d.energon.toLocaleString()}</p>
+                <ul>${summary}</ul>
+            </div>
+        `;
+        await loadCollection();
+    } catch (e) {
+        result.textContent = e.message;
+    } finally {
+        buttons.forEach(button => button.disabled = false);
+    }
+}
+
+
 async function loadCollection() {
 
     try {
@@ -1927,13 +2128,21 @@ async function loadCollection() {
                     class="danger"
                     onclick="sellDuplicate('${escapeHTML(x.transformer)}')"
                 >
-                    Sell Duplicate (+${{
+                    Sell One Duplicate (+${{
                         Common: 10,
                         Rare: 25,
                         Epic: 50,
                         Legendary: 75,
                         Mythic: 100
                     }[x.rarity] || 0} Energon)
+                </button>
+                <button
+                    class="danger"
+                    onclick="sellAllDuplicates('${escapeHTML(x.transformer)}')"
+                >
+                    Sell All ${x.quantity - 1} Duplicates (+${(x.quantity - 1) * ({
+                        Common: 10, Rare: 25, Epic: 50, Legendary: 75, Mythic: 100
+                    }[x.rarity] || 0)} Energon)
                 </button>
             ` : ""}
         </div>
@@ -2018,6 +2227,29 @@ async function sellDuplicate(transformer) {
 }
 
 
+async function sellAllDuplicates(transformer) {
+    const item = currentCollection.find(x => x.transformer === transformer);
+    const prices = {Common: 10, Rare: 25, Epic: 50, Legendary: 75, Mythic: 100};
+
+    if (!item || item.quantity < 2 || item.rarity === "Godly") {
+        return message("You cannot sell duplicates of this Transformer.");
+    }
+
+    const duplicates = item.quantity - 1;
+    const reward = duplicates * (prices[item.rarity] || 0);
+    if (!confirm("Sell all " + duplicates + " duplicate " + transformer + " copies for " + reward + " Energon? You will keep one copy.")) return;
+
+    try {
+        const d = await api("/game/sell-all-duplicates", "POST", {transformer});
+        updateEnergon(d.energon);
+        message(d.message);
+        await loadCollection();
+    } catch (e) {
+        message(e.message);
+    }
+}
+
+
 /* ==========================================================
    TRANSFORMER PROFILE FUNCTIONS
    ========================================================== */
@@ -2071,7 +2303,7 @@ async function openTransformerProfile(name) {
 
             }).join("");
 
-        loadTransformerImage(d.image_page);
+        loadTransformerImage(d.name);
 
     } catch (e) {
 
@@ -2081,32 +2313,20 @@ async function openTransformerProfile(name) {
 }
 
 
-async function loadTransformerImage(page) {
-
+async function loadTransformerImage(transformer) {
     const area = document.getElementById("profileImageArea");
 
     try {
+        const data = await api(
+            "/player/transformers/" + encodeURIComponent(transformer) + "/image"
+        );
 
-        const url =
-            "https://en.wikipedia.org/api/rest_v1/page/summary/" +
-            encodeURIComponent(page);
-
-        const response = await fetch(url);
-
-        if (!response.ok) throw Error("Image unavailable");
-
-        const data = await response.json();
-
-        if (!data.thumbnail || !data.thumbnail.source) {
-            throw Error("No image found");
-        }
+        if (!data.image_url) throw Error("No Transformers Wiki image found");
 
         const img = document.createElement("img");
-
         img.className = "profile-image";
-        img.alt = "Transformer character";
-        img.src = data.thumbnail.source;
-
+        img.alt = transformer + " character image";
+        img.src = data.image_url;
         img.onerror = () => {
             area.innerHTML =
                 '<div class="profile-placeholder">Character image unavailable.</div>';
@@ -2114,13 +2334,12 @@ async function loadTransformerImage(page) {
 
         area.innerHTML = "";
         area.appendChild(img);
-
     } catch (e) {
-
         area.innerHTML =
-            '<div class="profile-placeholder">Character image unavailable. The profile and stats are still available.</div>';
+            '<div class="profile-placeholder">Character image unavailable from Transformers Wiki. The profile and stats are still available.</div>';
     }
 }
+
 
 
 function closeProfile() {
