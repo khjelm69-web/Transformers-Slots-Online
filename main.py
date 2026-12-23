@@ -1372,6 +1372,13 @@ WEB_PAGE = r"""<!DOCTYPE html>
 <title>Transformers Slots Online</title>
 
 <style>
+.version {
+    font-size: 14px;
+    color: #aaa;
+    font-weight: normal;
+    margin-left: 8px;
+    vertical-align: middle;
+}
 *{box-sizing:border-box}
 body{margin:0;background:#071426;color:#edf5ff;font-family:Arial,sans-serif}
 header{padding:22px 16px;background:linear-gradient(120deg,#071426,#123b68);border-bottom:2px solid #168bce;text-align:center}
