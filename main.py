@@ -2822,3 +2822,1579 @@ def health():
         con.execute("SELECT 1")
 
     return {"status": "healthy"}
+
+# ============================================================
+# TRANSFORMERS SLOTS ONLINE V1.7 — ARMY UPDATE
+# Add this section after your existing code.
+# ============================================================
+
+from datetime import datetime, timezone
+
+# ----------------------------
+# ARMY CONFIGURATION
+# ----------------------------
+
+ARMY_RANKS = ["Bronze", "Silver", "Gold"]
+
+ARMY_RANK_COSTS = {
+    "Bronze": 250,  # Cost to upgrade to Silver
+    "Silver": 500   # Cost to upgrade to Gold
+}
+
+ARMY_RANK_ODDS = {
+    "Bronze": {
+        "Common": 40, "Rare": 25, "Epic": 17,
+        "Legendary": 11, "Mythic": 5, "Godly": 2
+    },
+    "Silver": {
+        "Common": 36, "Rare": 25, "Epic": 18,
+        "Legendary": 12, "Mythic": 6, "Godly": 3
+    },
+    "Gold": {
+        "Common": 32, "Rare": 25, "Epic": 19,
+        "Legendary": 13, "Mythic": 7, "Godly": 4
+    }
+}
+
+ARMY_MERCHANT_REFRESH = 24 * 60 * 60
+
+ARMY_MERCHANT_PRICES = {
+    "Common": 20,
+    "Rare": 35,
+    "Epic": 60,
+    "Legendary": 100,
+    "Mythic": 160,
+    "Godly": 250
+}
+
+ARMY_GENERATOR_MAX_LEVEL = 5
+ARMY_GENERATOR_BONUS_PER_LEVEL = 10
+
+ARMY_MAX_CAPACITY = 25
+ARMY_START_CAPACITY = 5
+ARMY_START_RAID_SLOTS = 1
+
+ARMY_CHAT_LIMIT = 300
+ARMY_LEAVE_COOLDOWN = 6 * 60 * 60
+
+ARMY_CAPACITY_COSTS = {
+    10: 100,
+    15: 200,
+    20: 300,
+    25: 400
+}
+
+ARMY_RAID_SLOT_COSTS = {
+    2: 150,
+    3: 250,
+    4: 400,
+    5: 600
+}
+
+# Rarity strength values used for raids.
+RAID_RARITY_POWER = {
+    "Common": 1,
+    "Rare": 2,
+    "Epic": 3,
+    "Legendary": 4,
+    "Mythic": 5,
+    "Godly": 6
+}
+
+# Required minimum team for each launch raid.
+# Higher raid levels require multiple Transformers.
+RAID_REQUIREMENTS = {
+    1: {"Common": 1},
+    2: {"Rare": 1},
+    3: {"Epic": 1},
+    4: {"Legendary": 1},
+    5: {"Mythic": 1},
+    6: {"Godly": 1},
+    7: {"Godly": 1, "Common": 1},
+    8: {"Godly": 1, "Rare": 1},
+    9: {"Godly": 1, "Epic": 1},
+    10: {"Godly": 1, "Legendary": 1}
+}
+
+ARMY_RAID_REWARDS = {
+    1: 50,
+    2: 75,
+    3: 100,
+    4: 125,
+    5: 150,
+    6: 200,
+    7: 250,
+    8: 300,
+    9: 400,
+    10: 500
+}
+
+
+# ============================================================
+# ARMY DATABASE
+# ============================================================
+
+def create_army_tables(con):
+
+    # Personal Army Tokens and cooldown.
+    con.execute("""
+        ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS army_tokens INTEGER NOT NULL DEFAULT 0
+    """)
+
+    con.execute("""
+        ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS army_leave_until DOUBLE PRECISION NOT NULL DEFAULT 0
+    """)
+
+    con.execute("""
+        ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS last_generator_claim DOUBLE PRECISION NOT NULL DEFAULT 0
+    """)
+
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS armies (
+            id SERIAL PRIMARY KEY,
+            name TEXT UNIQUE NOT NULL,
+            creator_id INTEGER NOT NULL REFERENCES players(id),
+            treasury INTEGER NOT NULL DEFAULT 0,
+            rank TEXT NOT NULL DEFAULT 'Bronze',
+            capacity INTEGER NOT NULL DEFAULT 5,
+            raid_slots INTEGER NOT NULL DEFAULT 1,
+            generator_level INTEGER NOT NULL DEFAULT 0,
+            merchant_stock JSONB NOT NULL DEFAULT '[]'::jsonb,
+            merchant_refreshed DOUBLE PRECISION NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS army_members (
+            army_id INTEGER NOT NULL
+                REFERENCES armies(id) ON DELETE CASCADE,
+            player_id INTEGER NOT NULL
+                REFERENCES players(id) ON DELETE CASCADE,
+            role TEXT NOT NULL DEFAULT 'Soldier',
+            joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (army_id, player_id),
+            UNIQUE (player_id)
+        )
+    """)
+
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS army_chat (
+            id SERIAL PRIMARY KEY,
+            army_id INTEGER NOT NULL
+                REFERENCES armies(id) ON DELETE CASCADE,
+            player_id INTEGER NOT NULL
+                REFERENCES players(id) ON DELETE CASCADE,
+            username TEXT NOT NULL,
+            message TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
+    con.execute("""
+        CREATE INDEX IF NOT EXISTS idx_army_chat
+        ON army_chat(army_id, id DESC)
+    """)
+
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS army_proposals (
+            id SERIAL PRIMARY KEY,
+            army_id INTEGER NOT NULL
+                REFERENCES armies(id) ON DELETE CASCADE,
+            proposed_by INTEGER NOT NULL
+                REFERENCES players(id) ON DELETE CASCADE,
+            amount INTEGER NOT NULL,
+            purpose TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Pending',
+            approved_by INTEGER REFERENCES players(id),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS army_raid_history (
+            id SERIAL PRIMARY KEY,
+            army_id INTEGER NOT NULL
+                REFERENCES armies(id) ON DELETE CASCADE,
+            player_id INTEGER NOT NULL
+                REFERENCES players(id) ON DELETE CASCADE,
+            raid_level INTEGER NOT NULL,
+            team JSONB NOT NULL,
+            chance INTEGER NOT NULL,
+            won BOOLEAN NOT NULL,
+            reward INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
+
+@app.on_event("startup")
+def startup_army_database():
+    with db() as con:
+        create_army_tables(con)
+
+
+# ============================================================
+# ARMY HELPERS
+# ============================================================
+
+def army_member(con, player_id, lock=False):
+
+    suffix = " FOR UPDATE" if lock else ""
+
+    return con.execute("""
+        SELECT
+            m.army_id,
+            m.player_id,
+            m.role,
+            a.name,
+            a.creator_id,
+            a.treasury,
+            a.rank,
+            a.capacity,
+            a.raid_slots,
+            a.generator_level,
+            a.merchant_stock,
+            a.merchant_refreshed
+        FROM army_members m
+        JOIN armies a ON a.id = m.army_id
+        WHERE m.player_id = %s
+    """ + suffix, (player_id,)).fetchone()
+
+
+def require_army(con, player_id, lock=False):
+
+    member = army_member(con, player_id, lock)
+
+    if not member:
+        raise HTTPException(400, "You are not in an army.")
+
+    return member
+
+
+def require_army_leader(member):
+
+    if member["role"] != "Leader":
+        raise HTTPException(403, "Only the Army Leader can do that.")
+
+
+def require_army_spender(member):
+
+    if member["role"] not in ("Leader", "Commander"):
+        raise HTTPException(
+            403,
+            "Only the Leader or a Commander can spend Army Tokens."
+        )
+
+
+def army_member_count(con, army_id):
+
+    row = con.execute("""
+        SELECT COUNT(*) AS amount
+        FROM army_members
+        WHERE army_id = %s
+    """, (army_id,)).fetchone()
+
+    return row["amount"]
+
+
+def make_merchant_stock(rank):
+
+    odds = ARMY_RANK_ODDS.get(rank, ARMY_RANK_ODDS["Bronze"])
+    stock = []
+    used = set()
+
+    catalogue = [
+        (rarity, name)
+        for rarity, names in BOTS.items()
+        for name in names
+    ]
+
+    attempts = 0
+
+    while len(stock) < 3 and attempts < 100:
+        attempts += 1
+
+        rarity = weighted_choice(odds)
+        available = BOTS.get(rarity, [])
+
+        if not available:
+            continue
+
+        name = random.choice(available)
+
+        if name in used:
+            continue
+
+        used.add(name)
+
+        stock.append({
+            "transformer": name,
+            "rarity": rarity,
+            "cost": ARMY_MERCHANT_PRICES[rarity]
+        })
+
+    # Fallback if a future catalogue contains fewer than 3 choices.
+    while len(stock) < 3:
+        rarity, name = random.choice(catalogue)
+        stock.append({
+            "transformer": name,
+            "rarity": rarity,
+            "cost": ARMY_MERCHANT_PRICES[rarity]
+        })
+
+    return stock
+
+
+def refresh_army_merchant(con, army):
+
+    now = time.time()
+
+    if (
+        not army["merchant_stock"]
+        or now - army["merchant_refreshed"] >= ARMY_MERCHANT_REFRESH
+    ):
+        stock = make_merchant_stock(army["rank"])
+
+        con.execute("""
+            UPDATE armies
+            SET merchant_stock = %s,
+                merchant_refreshed = %s
+            WHERE id = %s
+        """, (Jsonb(stock), now, army["army_id"]))
+
+        army["merchant_stock"] = stock
+        army["merchant_refreshed"] = now
+
+    return army["merchant_stock"]
+
+
+def replace_merchant_item(con, army_id, rank, transformer):
+
+    stock = make_merchant_stock(rank)
+
+    # Try to avoid immediately restocking the same Transformer.
+    for item in stock:
+        if item["transformer"] == transformer:
+            rarity = item["rarity"]
+            alternatives = [
+                name for name in BOTS[rarity]
+                if name != transformer
+            ]
+
+            if alternatives:
+                item["transformer"] = random.choice(alternatives)
+
+    con.execute("""
+        UPDATE armies
+        SET merchant_stock = %s,
+            merchant_refreshed = %s
+        WHERE id = %s
+    """, (Jsonb(stock), time.time(), army_id))
+
+    return stock
+
+
+# ============================================================
+# ARMY ACCOUNT INFORMATION
+# ============================================================
+
+@app.get("/api/v1/armies/me")
+def army_me(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = army_member(con, player["id"])
+
+        token_row = con.execute("""
+            SELECT army_tokens
+            FROM players
+            WHERE id = %s
+        """, (player["id"],)).fetchone()
+
+        if not member:
+            return {
+                "in_army": False,
+                "army_tokens": token_row["army_tokens"],
+                "leave_cooldown": max(
+                    0,
+                    int(
+                        player.get("army_leave_until", 0)
+                        - time.time()
+                    )
+                )
+            }
+
+        stock = refresh_army_merchant(con, member)
+
+        members = con.execute("""
+            SELECT p.username, m.player_id, m.role, m.joined_at
+            FROM army_members m
+            JOIN players p ON p.id = m.player_id
+            WHERE m.army_id = %s
+            ORDER BY
+                CASE m.role
+                    WHEN 'Leader' THEN 1
+                    WHEN 'Commander' THEN 2
+                    WHEN 'Officer' THEN 3
+                    ELSE 4
+                END,
+                p.username
+        """, (member["army_id"],)).fetchall()
+
+        proposals = con.execute("""
+            SELECT id, proposed_by, amount, purpose, status, created_at
+            FROM army_proposals
+            WHERE army_id = %s
+            ORDER BY id DESC
+            LIMIT 20
+        """, (member["army_id"],)).fetchall()
+
+    return {
+        "in_army": True,
+        "army": {
+            "id": member["army_id"],
+            "name": member["name"],
+            "role": member["role"],
+            "rank": member["rank"],
+            "treasury": member["treasury"],
+            "capacity": member["capacity"],
+            "member_count": len(members),
+            "raid_slots": member["raid_slots"],
+            "generator_level": member["generator_level"],
+            "generator_bonus": (
+                member["generator_level"]
+                * ARMY_GENERATOR_BONUS_PER_LEVEL
+            ),
+            "merchant_stock": stock,
+            "members": members,
+            "proposals": proposals
+        },
+        "army_tokens": token_row["army_tokens"]
+    }
+
+
+# ============================================================
+# CREATE AND FIND ARMIES
+# ============================================================
+
+class ArmyCreateRequest(BaseModel):
+    name: str = Field(min_length=3, max_length=24)
+
+
+class ArmyJoinRequest(BaseModel):
+    army_id: int
+
+
+class ArmyRoleRequest(BaseModel):
+    player_id: int
+    role: str
+
+
+class ArmyKickRequest(BaseModel):
+    player_id: int
+
+
+class ArmyProposalRequest(BaseModel):
+    amount: int = Field(gt=0, le=1000000)
+    purpose: str = Field(min_length=3, max_length=150)
+
+
+class ArmySpendRequest(BaseModel):
+    amount: int = Field(gt=0, le=1000000)
+    purpose: str = Field(min_length=3, max_length=150)
+
+
+class ArmyDistributeRequest(BaseModel):
+    player_id: int
+    amount: int = Field(gt=0, le=1000000)
+
+
+class ArmyChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=ARMY_CHAT_LIMIT)
+
+
+class ArmyUpgradeRequest(BaseModel):
+    upgrade: str
+
+
+class ArmyMerchantBuyRequest(BaseModel):
+    transformer: str
+
+
+class ArmyRaidRequest(BaseModel):
+    level: int = Field(ge=1, le=10)
+    team: list[str] = Field(min_length=1, max_length=5)
+
+
+@app.post("/api/v1/armies/create")
+def create_army(data: ArmyCreateRequest, player=Depends(current_player)):
+
+    name = data.name.strip()
+
+    if not name or not name.replace(" ", "").replace("_", "").isalnum():
+        raise HTTPException(
+            400,
+            "Army names can only contain letters, numbers, spaces and underscores."
+        )
+
+    with db() as con:
+
+        if army_member(con, player["id"]):
+            raise HTTPException(400, "You are already in an army.")
+
+        player_row = con.execute("""
+            SELECT army_leave_until
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        if player_row["army_leave_until"] > time.time():
+            remaining = int(player_row["army_leave_until"] - time.time())
+            raise HTTPException(
+                400,
+                f"You must wait {remaining} seconds before joining or creating another army."
+            )
+
+        try:
+            army = con.execute("""
+                INSERT INTO armies (name, creator_id)
+                VALUES (%s, %s)
+                RETURNING id
+            """, (name, player["id"])).fetchone()
+        except psycopg.errors.UniqueViolation:
+            raise HTTPException(409, "An army with that name already exists.")
+
+        con.execute("""
+            INSERT INTO army_members (army_id, player_id, role)
+            VALUES (%s, %s, 'Leader')
+        """, (army["id"], player["id"]))
+
+        stock = make_merchant_stock("Bronze")
+
+        con.execute("""
+            UPDATE armies
+            SET merchant_stock = %s,
+                merchant_refreshed = %s
+            WHERE id = %s
+        """, (Jsonb(stock), time.time(), army["id"]))
+
+    return {
+        "message": "Army created. You are its Leader.",
+        "army_id": army["id"]
+    }
+
+
+@app.get("/api/v1/armies/search")
+def search_armies(player=Depends(current_player)):
+
+    with db() as con:
+        rows = con.execute("""
+            SELECT
+                a.id,
+                a.name,
+                a.rank,
+                a.capacity,
+                COUNT(m.player_id) AS member_count
+            FROM armies a
+            LEFT JOIN army_members m ON m.army_id = a.id
+            GROUP BY a.id
+            ORDER BY a.name
+            LIMIT 100
+        """).fetchall()
+
+    return {"armies": rows}
+
+
+@app.post("/api/v1/armies/join")
+def join_army(data: ArmyJoinRequest, player=Depends(current_player)):
+
+    with db() as con:
+
+        if army_member(con, player["id"]):
+            raise HTTPException(400, "You are already in an army.")
+
+        player_row = con.execute("""
+            SELECT army_leave_until
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        if player_row["army_leave_until"] > time.time():
+            remaining = int(player_row["army_leave_until"] - time.time())
+            raise HTTPException(
+                400,
+                f"You must wait {remaining} seconds before joining another army."
+            )
+
+        army = con.execute("""
+            SELECT id, capacity
+            FROM armies
+            WHERE id = %s
+            FOR UPDATE
+        """, (data.army_id,)).fetchone()
+
+        if not army:
+            raise HTTPException(404, "Army not found.")
+
+        count = army_member_count(con, army["id"])
+
+        if count >= army["capacity"]:
+            raise HTTPException(400, "This army is full.")
+
+        con.execute("""
+            INSERT INTO army_members (army_id, player_id, role)
+            VALUES (%s, %s, 'Soldier')
+        """, (army["id"], player["id"]))
+
+    return {"message": "You joined the army."}
+
+
+# ============================================================
+# LEAVE, DISBAND AND MEMBER MANAGEMENT
+# ============================================================
+
+@app.post("/api/v1/armies/leave")
+def leave_army(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+
+        if member["role"] == "Leader":
+            # Leaving as Leader disbands the entire army.
+            con.execute("""
+                UPDATE players
+                SET army_leave_until = %s
+                WHERE id IN (
+                    SELECT player_id
+                    FROM army_members
+                    WHERE army_id = %s
+                )
+            """, (time.time() + ARMY_LEAVE_COOLDOWN, member["army_id"]))
+
+            con.execute("""
+                DELETE FROM armies WHERE id = %s
+            """, (member["army_id"],))
+
+            return {
+                "message": "You left as Leader. The army was disbanded and all army data was deleted."
+            }
+
+        con.execute("""
+            DELETE FROM army_members
+            WHERE army_id = %s AND player_id = %s
+        """, (member["army_id"], player["id"]))
+
+        con.execute("""
+            UPDATE players
+            SET army_leave_until = %s
+            WHERE id = %s
+        """, (time.time() + ARMY_LEAVE_COOLDOWN, player["id"]))
+
+    return {
+        "message": "You left the army. You must wait 6 hours before joining another."
+    }
+
+
+@app.post("/api/v1/armies/disband")
+def disband_army(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        require_army_leader(member)
+
+        con.execute("""
+            UPDATE players
+            SET army_leave_until = %s
+            WHERE id IN (
+                SELECT player_id
+                FROM army_members
+                WHERE army_id = %s
+            )
+        """, (time.time() + ARMY_LEAVE_COOLDOWN, member["army_id"]))
+
+        con.execute("""
+            DELETE FROM armies WHERE id = %s
+        """, (member["army_id"],))
+
+    return {"message": "Army disbanded. Its treasury, upgrades, chat and history were deleted."}
+
+
+@app.post("/api/v1/armies/role")
+def change_army_role(
+    data: ArmyRoleRequest,
+    player=Depends(current_player)
+):
+
+    if data.role not in ("Commander", "Officer", "Soldier"):
+        raise HTTPException(400, "Invalid army role.")
+
+    with db() as con:
+
+        leader = require_army(con, player["id"], lock=True)
+        require_army_leader(leader)
+
+        target = con.execute("""
+            SELECT player_id, role
+            FROM army_members
+            WHERE army_id = %s AND player_id = %s
+            FOR UPDATE
+        """, (leader["army_id"], data.player_id)).fetchone()
+
+        if not target:
+            raise HTTPException(404, "That player is not in your army.")
+
+        if target["role"] == "Leader":
+            raise HTTPException(400, "Leadership cannot be transferred or changed.")
+
+        if data.role == "Commander":
+            commanders = con.execute("""
+                SELECT COUNT(*) AS amount
+                FROM army_members
+                WHERE army_id = %s AND role = 'Commander'
+            """, (leader["army_id"],)).fetchone()["amount"]
+
+            if target["role"] != "Commander" and commanders >= 2:
+                raise HTTPException(400, "An army can only have 2 Commanders.")
+
+        if data.role == "Officer":
+            officers = con.execute("""
+                SELECT COUNT(*) AS amount
+                FROM army_members
+                WHERE army_id = %s AND role = 'Officer'
+            """, (leader["army_id"],)).fetchone()["amount"]
+
+            if target["role"] != "Officer" and officers >= 5:
+                raise HTTPException(400, "An army can only have 5 Officers.")
+
+        con.execute("""
+            UPDATE army_members
+            SET role = %s
+            WHERE army_id = %s AND player_id = %s
+        """, (data.role, leader["army_id"], data.player_id))
+
+    return {"message": "Army role updated."}
+
+
+@app.post("/api/v1/armies/kick")
+def kick_army_member(
+    data: ArmyKickRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        leader = require_army(con, player["id"], lock=True)
+        require_army_leader(leader)
+
+        if data.player_id == player["id"]:
+            raise HTTPException(400, "Use Leave Army or Disband Army instead.")
+
+        target = con.execute("""
+            SELECT role
+            FROM army_members
+            WHERE army_id = %s AND player_id = %s
+            FOR UPDATE
+        """, (leader["army_id"], data.player_id)).fetchone()
+
+        if not target:
+            raise HTTPException(404, "That player is not in your army.")
+
+        con.execute("""
+            DELETE FROM army_members
+            WHERE army_id = %s AND player_id = %s
+        """, (leader["army_id"], data.player_id))
+
+        con.execute("""
+            UPDATE players
+            SET army_leave_until = %s
+            WHERE id = %s
+        """, (time.time() + ARMY_LEAVE_COOLDOWN, data.player_id))
+
+    return {"message": "Player removed from the army."}
+
+# ============================================================
+# ARMY TREASURY AND SPENDING
+# ============================================================
+
+@app.post("/api/v1/armies/proposals")
+def create_army_proposal(
+    data: ArmyProposalRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+
+        if member["role"] != "Officer":
+            raise HTTPException(
+                403,
+                "Only Officers can propose treasury spending."
+            )
+
+        if data.amount > member["treasury"]:
+            raise HTTPException(
+                400,
+                "The proposal amount is greater than the army treasury."
+            )
+
+        proposal = con.execute("""
+            INSERT INTO army_proposals (
+                army_id, proposed_by, amount, purpose
+            )
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+        """, (
+            member["army_id"],
+            player["id"],
+            data.amount,
+            data.purpose.strip()
+        )).fetchone()
+
+    return {
+        "message": "Spending proposal submitted.",
+        "proposal_id": proposal["id"]
+    }
+
+
+@app.post("/api/v1/armies/proposals/{proposal_id}/approve")
+def approve_army_proposal(
+    proposal_id: int,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        require_army_spender(member)
+
+        proposal = con.execute("""
+            SELECT id, amount, status
+            FROM army_proposals
+            WHERE id = %s AND army_id = %s
+            FOR UPDATE
+        """, (proposal_id, member["army_id"])).fetchone()
+
+        if not proposal:
+            raise HTTPException(404, "Proposal not found.")
+
+        if proposal["status"] != "Pending":
+            raise HTTPException(400, "This proposal has already been handled.")
+
+        if member["treasury"] < proposal["amount"]:
+            raise HTTPException(400, "The army treasury no longer has enough tokens.")
+
+        con.execute("""
+            UPDATE armies
+            SET treasury = treasury - %s
+            WHERE id = %s
+        """, (proposal["amount"], member["army_id"]))
+
+        con.execute("""
+            UPDATE army_proposals
+            SET status = 'Approved', approved_by = %s
+            WHERE id = %s
+        """, (player["id"], proposal_id))
+
+    return {"message": "Proposal approved and tokens spent."}
+
+
+@app.post("/api/v1/armies/proposals/{proposal_id}/reject")
+def reject_army_proposal(
+    proposal_id: int,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        require_army_spender(member)
+
+        proposal = con.execute("""
+            SELECT id, status
+            FROM army_proposals
+            WHERE id = %s AND army_id = %s
+            FOR UPDATE
+        """, (proposal_id, member["army_id"])).fetchone()
+
+        if not proposal:
+            raise HTTPException(404, "Proposal not found.")
+
+        if proposal["status"] != "Pending":
+            raise HTTPException(400, "This proposal has already been handled.")
+
+        con.execute("""
+            UPDATE army_proposals
+            SET status = 'Rejected', approved_by = %s
+            WHERE id = %s
+        """, (player["id"], proposal_id))
+
+    return {"message": "Proposal rejected."}
+
+
+@app.post("/api/v1/armies/spend")
+def spend_army_tokens(
+    data: ArmySpendRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        require_army_spender(member)
+
+        if data.amount > member["treasury"]:
+            raise HTTPException(400, "Not enough tokens in the army treasury.")
+
+        con.execute("""
+            UPDATE armies
+            SET treasury = treasury - %s
+            WHERE id = %s
+        """, (data.amount, member["army_id"]))
+
+        con.execute("""
+            INSERT INTO army_proposals (
+                army_id, proposed_by, amount, purpose,
+                status, approved_by
+            )
+            VALUES (%s, %s, %s, %s, 'Approved', %s)
+        """, (
+            member["army_id"],
+            player["id"],
+            data.amount,
+            data.purpose.strip(),
+            player["id"]
+        ))
+
+    return {"message": "Army Tokens spent."}
+
+
+@app.post("/api/v1/armies/distribute")
+def distribute_army_tokens(
+    data: ArmyDistributeRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        leader = require_army(con, player["id"], lock=True)
+        require_army_leader(leader)
+
+        target = con.execute("""
+            SELECT player_id
+            FROM army_members
+            WHERE army_id = %s AND player_id = %s
+        """, (leader["army_id"], data.player_id)).fetchone()
+
+        if not target:
+            raise HTTPException(404, "That player is not in your army.")
+
+        if data.amount > leader["treasury"]:
+            raise HTTPException(400, "Not enough tokens in the army treasury.")
+
+        con.execute("""
+            UPDATE armies
+            SET treasury = treasury - %s
+            WHERE id = %s
+        """, (data.amount, leader["army_id"]))
+
+        con.execute("""
+            UPDATE players
+            SET army_tokens = army_tokens + %s
+            WHERE id = %s
+        """, (data.amount, data.player_id))
+
+    return {"message": "Army Tokens distributed to the member."}
+
+
+# ============================================================
+# ARMY UPGRADES
+# ============================================================
+
+@app.post("/api/v1/armies/upgrade")
+def upgrade_army(
+    data: ArmyUpgradeRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        require_army_spender(member)
+
+        army_id = member["army_id"]
+        upgrade = data.upgrade.strip().lower()
+        treasury = member["treasury"]
+
+        if upgrade == "capacity":
+
+            count = army_member_count(con, army_id)
+
+            if count < member["capacity"]:
+                raise HTTPException(
+                    400,
+                    "Your army must be full before buying more member slots."
+                )
+
+            if member["capacity"] >= ARMY_MAX_CAPACITY:
+                raise HTTPException(400, "Your army has reached maximum capacity.")
+
+            new_capacity = min(
+                member["capacity"] + 5,
+                ARMY_MAX_CAPACITY
+            )
+
+            cost = ARMY_CAPACITY_COSTS[new_capacity]
+
+            if treasury < cost:
+                raise HTTPException(400, f"This upgrade costs {cost} Army Tokens.")
+
+            con.execute("""
+                UPDATE armies
+                SET capacity = %s, treasury = treasury - %s
+                WHERE id = %s
+            """, (new_capacity, cost, army_id))
+
+            return {
+                "message": f"Army capacity increased to {new_capacity}.",
+                "cost": cost
+            }
+
+        elif upgrade == "raid_slots":
+
+            if member["raid_slots"] >= 5:
+                raise HTTPException(400, "Your army has reached the raid slot limit.")
+
+            new_slots = member["raid_slots"] + 1
+            cost = ARMY_RAID_SLOT_COSTS[new_slots]
+
+            if treasury < cost:
+                raise HTTPException(400, f"This upgrade costs {cost} Army Tokens.")
+
+            con.execute("""
+                UPDATE armies
+                SET raid_slots = %s, treasury = treasury - %s
+                WHERE id = %s
+            """, (new_slots, cost, army_id))
+
+            return {
+                "message": f"Raid team slots increased to {new_slots}.",
+                "cost": cost
+            }
+
+        elif upgrade == "generator":
+
+            if member["generator_level"] >= ARMY_GENERATOR_MAX_LEVEL:
+                raise HTTPException(400, "The Energon Generator is already at maximum level.")
+
+            new_level = member["generator_level"] + 1
+            cost = new_level * 100
+
+            if treasury < cost:
+                raise HTTPException(400, f"This upgrade costs {cost} Army Tokens.")
+
+            con.execute("""
+                UPDATE armies
+                SET generator_level = %s, treasury = treasury - %s
+                WHERE id = %s
+            """, (new_level, cost, army_id))
+
+            bonus = new_level * ARMY_GENERATOR_BONUS_PER_LEVEL
+
+            return {
+                "message": f"Generator upgraded to level {new_level}. Each member gets {bonus} extra Energon per hourly claim.",
+                "cost": cost,
+                "generator_level": new_level,
+                "bonus": bonus
+            }
+
+        elif upgrade == "rank":
+
+            if member["rank"] not in ARMY_RANKS:
+                raise HTTPException(400, "Invalid army rank.")
+
+            current_index = ARMY_RANKS.index(member["rank"])
+
+            if current_index >= len(ARMY_RANKS) - 1:
+                raise HTTPException(400, "Your army has reached the highest available rank.")
+
+            cost = ARMY_RANK_COSTS[member["rank"]]
+            new_rank = ARMY_RANKS[current_index + 1]
+
+            if treasury < cost:
+                raise HTTPException(400, f"This rank upgrade costs {cost} Army Tokens.")
+
+            con.execute("""
+                UPDATE armies
+                SET rank = %s,
+                    treasury = treasury - %s
+                WHERE id = %s
+            """, (new_rank, cost, army_id))
+
+            # Rank upgrades refresh the army's Merchant stock.
+            stock = make_merchant_stock(new_rank)
+
+            con.execute("""
+                UPDATE armies
+                SET merchant_stock = %s,
+                    merchant_refreshed = %s
+                WHERE id = %s
+            """, (Jsonb(stock), time.time(), army_id))
+
+            return {
+                "message": f"Your army is now {new_rank} rank.",
+                "cost": cost,
+                "rank": new_rank
+            }
+
+        else:
+            raise HTTPException(
+                400,
+                "Choose capacity, raid_slots, generator or rank."
+            )
+
+
+# ============================================================
+# ENERGON GENERATOR CLAIM
+# ============================================================
+
+@app.post("/api/v1/armies/generator-claim")
+def claim_generator_bonus(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+
+        if member["generator_level"] <= 0:
+            raise HTTPException(400, "Your army does not have an Energon Generator.")
+
+        row = con.execute("""
+            SELECT last_hourly, last_generator_claim
+            FROM players
+            WHERE id = %s
+            FOR UPDATE
+        """, (player["id"],)).fetchone()
+
+        # The bonus is available only after the player has claimed
+        # their normal hourly reward.
+        if row["last_hourly"] <= row["last_generator_claim"]:
+            raise HTTPException(
+                400,
+                "Claim your normal hourly Energon reward before claiming this bonus."
+            )
+
+        bonus = (
+            member["generator_level"]
+            * ARMY_GENERATOR_BONUS_PER_LEVEL
+        )
+
+        con.execute("""
+            UPDATE players
+            SET energon = energon + %s,
+                last_generator_claim = last_hourly
+            WHERE id = %s
+        """, (bonus, player["id"]))
+
+        balance = con.execute("""
+            SELECT energon
+            FROM players
+            WHERE id = %s
+        """, (player["id"],)).fetchone()["energon"]
+
+    return {
+        "message": f"You received {bonus} bonus Energon from your army generator.",
+        "bonus": bonus,
+        "energon": balance
+    }
+
+
+# ============================================================
+# ARMY CHAT
+# ============================================================
+
+@app.get("/api/v1/armies/chat")
+def get_army_chat(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"])
+
+        rows = con.execute("""
+            SELECT username, message, created_at
+            FROM army_chat
+            WHERE army_id = %s
+            ORDER BY id DESC
+            LIMIT 50
+        """, (member["army_id"],)).fetchall()
+
+    rows.reverse()
+
+    return {"messages": rows}
+
+
+@app.post("/api/v1/armies/chat")
+def send_army_chat(
+    data: ArmyChatRequest,
+    player=Depends(current_player)
+):
+
+    message_text = data.message.strip()
+
+    if not message_text:
+        raise HTTPException(400, "Message cannot be empty.")
+
+    with db() as con:
+
+        member = require_army(con, player["id"])
+
+        con.execute("""
+            INSERT INTO army_chat (
+                army_id, player_id, username, message
+            )
+            VALUES (%s, %s, %s, %s)
+        """, (
+            member["army_id"],
+            player["id"],
+            player["username"],
+            message_text
+        ))
+
+    return {"message": "Message sent."}
+
+
+# ============================================================
+# ARMY MERCHANT
+# ============================================================
+
+@app.get("/api/v1/armies/merchant")
+def get_army_merchant(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        stock = refresh_army_merchant(con, member)
+
+        treasury = con.execute("""
+            SELECT treasury
+            FROM armies
+            WHERE id = %s
+        """, (member["army_id"],)).fetchone()["treasury"]
+
+    return {
+        "stock": stock,
+        "treasury": treasury,
+        "rank": member["rank"],
+        "refresh_seconds": max(
+            0,
+            int(
+                ARMY_MERCHANT_REFRESH
+                - (time.time() - member["merchant_refreshed"])
+            )
+        )
+    }
+
+
+@app.post("/api/v1/armies/merchant/buy")
+def buy_army_merchant_item(
+    data: ArmyMerchantBuyRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+        stock = refresh_army_merchant(con, member)
+
+        item = next(
+            (
+                x for x in stock
+                if x["transformer"] == data.transformer
+            ),
+            None
+        )
+
+        if not item:
+            raise HTTPException(
+                404,
+                "That Transformer is no longer in the Merchant stock."
+            )
+
+        army = con.execute("""
+            SELECT treasury, rank
+            FROM armies
+            WHERE id = %s
+            FOR UPDATE
+        """, (member["army_id"],)).fetchone()
+
+        if army["treasury"] < item["cost"]:
+            raise HTTPException(
+                400,
+                f"The army treasury needs {item['cost']} Army Tokens."
+            )
+
+        con.execute("""
+            UPDATE armies
+            SET treasury = treasury - %s
+            WHERE id = %s
+        """, (item["cost"], member["army_id"]))
+
+        add_bot(con, player["id"], item["transformer"])
+
+        # Keep exactly three items available after every purchase.
+        new_stock = replace_merchant_item(
+            con,
+            member["army_id"],
+            army["rank"],
+            item["transformer"]
+        )
+
+    return {
+        "message": f"{item['transformer']} purchased for the army.",
+        "transformer": item["transformer"],
+        "rarity": item["rarity"],
+        "cost": item["cost"],
+        "stock": new_stock
+    }
+
+
+# ============================================================
+# INDIVIDUAL ARMY RAIDS
+# ============================================================
+
+def raid_minimum_power(level):
+
+    return sum(
+        RAID_RARITY_POWER[rarity] * quantity
+        for rarity, quantity in RAID_REQUIREMENTS[level].items()
+    )
+
+
+def raid_team_meets_requirement(team):
+
+    counts = {}
+
+    for name in team:
+        rarity = rarity_of(name)
+
+        if not rarity:
+            return False
+
+        counts[rarity] = counts.get(rarity, 0) + 1
+
+    for rarity, required in RAID_REQUIREMENTS.items():
+        pass
+
+    return True
+
+
+@app.post("/api/v1/armies/raid")
+def attempt_army_raid(
+    data: ArmyRaidRequest,
+    player=Depends(current_player)
+):
+
+    with db() as con:
+
+        member = require_army(con, player["id"], lock=True)
+
+        if len(data.team) > member["raid_slots"]:
+            raise HTTPException(
+                400,
+                f"Your army currently allows {member['raid_slots']} raid team slot(s)."
+            )
+
+        # Check that the player owns every selected Transformer.
+        selected_counts = {}
+
+        for name in data.team:
+
+            rarity = rarity_of(name)
+
+            if not rarity:
+                raise HTTPException(400, f"Unknown Transformer: {name}")
+
+            selected_counts[name] = selected_counts.get(name, 0) + 1
+
+        for name, quantity in selected_counts.items():
+
+            owned = con.execute("""
+                SELECT quantity
+                FROM collection
+                WHERE player_id = %s AND transformer = %s
+                FOR UPDATE
+            """, (player["id"], name)).fetchone()
+
+            if not owned or owned["quantity"] < quantity:
+                raise HTTPException(
+                    400,
+                    f"You do not own enough copies of {name}."
+                )
+
+        # Check the required minimum rarity composition.
+        rarity_counts = {}
+
+        for name in data.team:
+            rarity = rarity_of(name)
+            rarity_counts[rarity] = rarity_counts.get(rarity, 0) + 1
+
+        required = RAID_REQUIREMENTS[data.level]
+
+        for rarity, amount in required.items():
+            if rarity_counts.get(rarity, 0) < amount:
+                raise HTTPException(
+                    400,
+                    f"Raid Level {data.level} requires at least "
+                    f"{amount} {rarity} Transformer(s)."
+                )
+
+        team_power = sum(
+            RAID_RARITY_POWER[rarity_of(name)]
+            for name in data.team
+        )
+
+        minimum_power = raid_minimum_power(data.level)
+
+        if team_power == minimum_power:
+            chance = 10
+        elif team_power < minimum_power + 5:
+            chance = 50
+        else:
+            chance = 100
+
+        won = random.randint(1, 100) <= chance
+
+        reward = ARMY_RAID_REWARDS[data.level] if won else 0
+        player_reward = reward // 2
+        army_reward = reward - player_reward
+
+        if won:
+
+            con.execute("""
+                UPDATE players
+                SET army_tokens = army_tokens + %s
+                WHERE id = %s
+            """, (player_reward, player["id"]))
+
+            con.execute("""
+                UPDATE armies
+                SET treasury = treasury + %s
+                WHERE id = %s
+            """, (army_reward, member["army_id"]))
+
+        con.execute("""
+            INSERT INTO army_raid_history (
+                army_id, player_id, raid_level, team,
+                chance, won, reward
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (
+            member["army_id"],
+            player["id"],
+            data.level,
+            Jsonb(data.team),
+            chance,
+            won,
+            reward
+        ))
+
+        personal_tokens = con.execute("""
+            SELECT army_tokens
+            FROM players
+            WHERE id = %s
+        """, (player["id"],)).fetchone()["army_tokens"]
+
+        treasury = con.execute("""
+            SELECT treasury
+            FROM armies
+            WHERE id = %s
+        """, (member["army_id"],)).fetchone()["treasury"]
+
+    return {
+        "won": won,
+        "level": data.level,
+        "chance": chance,
+        "team_power": team_power,
+        "minimum_power": minimum_power,
+        "reward": reward,
+        "player_tokens": player_reward,
+        "army_tokens": army_reward,
+        "personal_balance": personal_tokens,
+        "army_treasury": treasury,
+        "message": (
+            f"Raid successful! You earned {player_reward} Army Tokens "
+            f"and your army treasury received {army_reward}."
+            if won else
+            "Raid unsuccessful. No Army Tokens were earned."
+        )
+    }
+
+
+@app.get("/api/v1/armies/raids/history")
+def army_raid_history(player=Depends(current_player)):
+
+    with db() as con:
+
+        member = require_army(con, player["id"])
+
+        rows = con.execute("""
+            SELECT
+                p.username,
+                h.raid_level,
+                h.team,
+                h.chance,
+                h.won,
+                h.reward,
+                h.created_at
+            FROM army_raid_history h
+            JOIN players p ON p.id = h.player_id
+            WHERE h.army_id = %s
+            ORDER BY h.id DESC
+            LIMIT 50
+        """, (member["army_id"],)).fetchall()
+
+    return {"history": rows}
+
+# ============================================================
+# ADD THE ARMY INTERFACE TO THE EXISTING WEBSITE
+# ============================================================
+
+WEB_PAGE = WEB_PAGE.replace(
+    "</style>",
+    ARMY_CSS + "\n</style>"
+)
+
+WEB_PAGE = WEB_PAGE.replace(
+    "</nav>",
+    '<button onclick="showPage(&quot;armies&quot;,this)">Armies</button>\n</nav>'
+)
+
+WEB_PAGE = WEB_PAGE.replace(
+    "<!-- TRANSFORMER PROFILE POPUP -->",
+    ARMY_HTML + "\n<!-- TRANSFORMER PROFILE POPUP -->"
+)
+
+WEB_PAGE = WEB_PAGE.replace(
+    "</script>",
+    ARMY_JS + "\n</script>"
+)
+
+WEB_PAGE = WEB_PAGE.replace(
+    "await loadCollection();\n}\n\n\nasync function logout()",
+    "await loadCollection();\n    await loadArmy();\n}\n\n\nasync function logout()"
+)
+
+WEB_PAGE = WEB_PAGE.replace(
+    'if (page === "collection") loadCollection();',
+    'if (page === "collection") loadCollection();\n'
+    '    if (page === "armies") loadArmy();'
+)
+
+WEB_PAGE = WEB_PAGE.replace("v1.6", "v1.7").replace("V1.6", "V1.7")
