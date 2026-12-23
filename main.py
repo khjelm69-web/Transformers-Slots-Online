@@ -1606,7 +1606,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v1.4</span></h1>
+<h1>Transformers Slots <span class="version">v1.5</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
