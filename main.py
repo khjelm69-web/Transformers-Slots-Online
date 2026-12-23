@@ -50,7 +50,7 @@ BOTS = {
     ],
     "Epic": [
         "Wheeljack", "Arcee", "Ultra Magnus",
-        "Hot Rod", "Prowl"
+        "Hot Rod", "Prowl", "Red Alert"
     ],
     "Legendary": [
         "Ratchet", "Ironhide", "Shockwave",
@@ -105,6 +105,7 @@ PROFILE_STATS = {
     "Ultra Magnus": (90, 55, 80, 95, 85),
     "Hot Rod": (75, 85, 65, 70, 80),
     "Prowl": (65, 70, 90, 65, 70),
+    "Red Alert": (65, 70, 80, 60, 65),
 
     "Ratchet": (55, 45, 90, 65, 60),
     "Ironhide": (90, 45, 65, 90, 85),
@@ -139,6 +140,7 @@ PROFILE_DESCRIPTIONS = {
     "Ultra Magnus": "A powerful Autobot commander and battlefield leader.",
     "Hot Rod": "A brave young Autobot with a greater destiny.",
     "Prowl": "An intelligent Autobot strategist.",
+    "Red Alert": "An Autobot medic turned soldier.",
 
     "Ratchet": "The Autobots' chief medic.",
     "Ironhide": "A tough and experienced Autobot warrior.",
