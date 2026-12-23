@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V1.3
+# TRANSFORMERS SLOTS ONLINE V1.4
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -1639,7 +1639,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V1.3</footer>
+<footer>Transformers Slots Online • V1.4</footer>
 
 
 <script>
