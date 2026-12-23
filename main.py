@@ -5283,7 +5283,7 @@ WEB_PAGE = WEB_PAGE.replace(
 
 WEB_PAGE = WEB_PAGE.replace(
     "</nav>",
-    '<button onclick="showPage(&quot;armies&quot;,this)">Armies</button>\n</nav>'
+    '<button onclick="showPage(&quot;page-armies&quot;,this)">Armies</button>\n</nav>'
 )
 
 WEB_PAGE = WEB_PAGE.replace(
