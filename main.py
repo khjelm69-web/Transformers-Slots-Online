@@ -906,7 +906,7 @@ def transformer_image(transformer: str, player=Depends(current_player)):
 
     # Only fetch profile images for Transformers in the game's catalogue.
     base = "https://tfwiki.net/api.php?"
-    headers = {"User-Agent": "TransformersSlotsOnline/1.5 (character profile image lookup)"}
+    headers = {"User-Agent": "TransformersSlotsOnline/1.6 (character profile image lookup)"}
 
     try:
         search_params = urllib.parse.urlencode({
@@ -1606,7 +1606,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v1.5</span></h1>
+<h1>Transformers Slots <span class="version">v1.6</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -1816,7 +1816,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V1.5</footer>
+<footer>Transformers Slots Online • V1.6</footer>
 
 
 <script>
