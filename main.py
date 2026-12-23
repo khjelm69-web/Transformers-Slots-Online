@@ -1673,9 +1673,9 @@ th,td{padding:8px 5px}
 
     <div class="card">
         <h3>UPDATE 1.8</h3>
-        <p>ADDED ARMIES AND RAIDS</p>
-        <p>JOIN AN ARMY OR MAKE ONE WITH YOUR FRIENDS</p>
-        <p>COMPETE IN RAIDS TO EARN ARMY TOKENS</p>
+        <p>RAIDS</p>
+        <p>COMPETE IN RAIDS WITH YOUR TRANSFORMERS TO EARN ARMY TOKENS</p>
+        <p>USE STRONGER TRANSFORMERS FOR HIGHER LEVELS</p>
     </div>
 
 </div>
