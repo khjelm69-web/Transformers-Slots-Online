@@ -33,8 +33,8 @@ if not DATABASE_URL:
 # DO NOT CHANGE THIS. It protects existing accounts and data.
 RESET_KEY = "v1_2_test_account_reset"
 
-HOURLY_REWARD = 1000
-HOURLY_SECONDS = 10
+HOURLY_REWARD = 100
+HOURLY_SECONDS = 3600
 SPIN_COST = 50
 QUIZ_REWARD = 50
 SELL_PRICES = {
