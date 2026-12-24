@@ -71,7 +71,7 @@ BOTS = {
     ],
     "Mythic": [
         "Optimus Prime", "Megatron", "Bumblebee",
-        "Starscream", "Grimlock"
+        "Starscream", "Grimlock", "Sixshot"
     ],
     "Godly": ["Unicron", "Metroplex"]
 }
@@ -135,6 +135,7 @@ PROFILE_STATS = {
     "Bumblebee": (65, 95, 75, 65, 70),
     "Starscream": (80, 95, 85, 75, 90),
     "Grimlock": (100, 55, 55, 100, 95),
+    "Sixshot": (100, 90, 80, 90, 100),
 
     "Unicron": (100, 70, 100, 100, 100),
     "Metroplex": (100, 80, 90, 100, 100)
@@ -175,6 +176,7 @@ PROFILE_DESCRIPTIONS = {
     "Bumblebee": "A courageous Autobot scout known for determination.",
     "Starscream": "An ambitious Decepticon seeker.",
     "Grimlock": "The mighty leader of the Dinobots.",
+    "Sixshot": "The strong six form Decepticon capable of killing the likes of Optimus Prime",
     "Unicron": "A colossal cosmic entity capable of consuming entire worlds.",
     "Metroplex": "The Autobot titan that transforms into the famed Autobot city"
 }
