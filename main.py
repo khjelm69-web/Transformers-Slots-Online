@@ -1922,6 +1922,7 @@ th,td{padding:8px 5px}
 <button onclick="showPage('bounties',this)">Bounties</button>
 <button onclick="showPage('leaderboards',this)">Leaderboards</button>
 <button onclick="showPage('showcases',this)">Showcases</button>
+<button onclick="showPage('updates',this)">Update Log</button>
 </nav>
 
 <main>
