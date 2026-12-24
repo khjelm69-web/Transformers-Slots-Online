@@ -1973,23 +1973,22 @@ th,td{padding:8px 5px}
 </section>
 
 
-<div class="card">
-    <h3>Update Log</h3>
+<section id="updates" class="panel">
+    <h2>Update Log</h2>
 
     <div class="card">
         <h3>UPDATE 1.9</h3>
-        <p>TRANSFORMER BOUNTIES</p>
-        <p>Request one Transformer and offer multiple possible rewards. The claimer chooses one.</p>
+        <p>Transformer Bounties</p>
+        <p>Improved Transformer profile images</p>
     </div>
 
     <div class="card">
         <h3>UPDATE 1.8</h3>
-        <p>RAIDS</p>
-        <p>COMPETE IN RAIDS WITH YOUR TRANSFORMERS TO EARN ARMY TOKENS</p>
-        <p>USE STRONGER TRANSFORMERS FOR HIGHER LEVELS</p>
+        <p>Real-time raid battles</p>
+        <p>Multiple Transformers per trade offer</p>
     </div>
 
-</div>
+</section>
 
 <section id="spin" class="panel">
 <h2>Energon Slots</h2>
