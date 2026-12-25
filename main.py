@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.1
+# TRANSFORMERS SLOTS ONLINE V2.2
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -621,7 +621,8 @@ def add_bot(con, player_id, transformer, checkpoint=True):
     """, (player_id, transformer, rarity))
 
     if checkpoint:
-        v2_collection_checkpoint(con, player_id)
+        return v22_after_gain(con, player_id)
+    return 0
 
 
 def remove_bot(con, player_id, transformer):
@@ -774,7 +775,10 @@ def collection(player=Depends(current_player)):
     with db() as con:
         items = get_collection(con, player["id"])
 
-    return {"collection": items}
+        ledger = con.execute("SELECT set_key, energon FROM v22_set_rewards WHERE player_id=%s",
+                             (player["id"],)).fetchall()
+        balance = con.execute("SELECT energon FROM players WHERE id=%s", (player["id"],)).fetchone()
+    return {"collection": items, "summary": v22_summary(items, ledger), "energon": balance["energon"]}
 
 @app.post("/api/v1/game/sell-duplicate")
 def sell_duplicate(
@@ -1144,7 +1148,7 @@ def spin(player=Depends(current_player)):
             WHERE id = %s
         """, (balance, player["id"]))
 
-        add_bot(con, player["id"], transformer)
+        balance += add_bot(con, player["id"], transformer)
         v2_spin_activity(con, player["id"], world, [{"rarity": rarity}])
 
         item = con.execute("""
@@ -1193,13 +1197,14 @@ def spin_multiple(data: MassSpinRequest, player=Depends(current_player)):
                 "rarity": rarity
             })
 
-        v2_collection_checkpoint(con, player["id"])
-        v2_spin_activity(con, player["id"], world, results)
         balance = row["energon"] - total_cost
         con.execute("""
             UPDATE players SET energon = %s
             WHERE id = %s
         """, (balance, player["id"]))
+
+        balance += v22_after_gain(con, player["id"])
+        v2_spin_activity(con, player["id"], world, results)
 
     return {
         "count": data.count,
@@ -1970,13 +1975,22 @@ th,td{padding:8px 5px}
 #worlds .v21-image-credit a{color:#a4d7ff}
 @media(max-width:600px){#worlds .v21-catalogue-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#worlds .v21-portrait{height:115px}}
 
+#collection .v22-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:10px}
+#collection .v22-metrics div{background:#102237;border-radius:8px;padding:11px}
+#collection .v22-metrics strong{display:block;color:#86e2fa;font-size:20px}
+#collection .v22-metrics small{color:#c5d9eb}
+#collection .v22-set{border-top:1px solid #34506a;padding:12px 0;line-height:1.55}
+#collection .v22-set summary{cursor:pointer}
+#collection .v22-set summary span{display:block;color:#84d7ef;font-size:13px}
+#collection #v22-summary table{width:100%}
+@media(max-width:420px){#collection #v22-summary :is(td,th){font-size:11px;padding:7px 2px}}
 </style>
 </head>
 
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.1</span></h1>
+<h1>Transformers Slots <span class="version">v2.2</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2074,6 +2088,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
     <div class="card"><h3>UPDATE 2.1</h3><p>Cliffjumper joins Earth as a Common Transformer. The Worlds catalogue now shows collected artwork, undiscovered silhouettes and rarity colours.</p></div>
     <div class="card"><h3>UPDATE 2.0</h3><p>Cybertron and Earth, daily and weekly missions, personal Hangars, achievements and weekly shared Army Boss Battles.</p></div>
 
@@ -2124,6 +2139,8 @@ th,td{padding:8px 5px}
 <h2>Your Collection</h2>
 <p class="muted">Select a Transformer to open its profile.</p>
 <button onclick="loadCollection()">Refresh collection</button>
+<div id="v22-summary"></div>
+<h3>Owned Transformers</h3>
 <div id="collectionList"></div>
 </section>
 
@@ -2249,7 +2266,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.1</footer>
+<footer>Transformers Slots Online • V2.2</footer>
 
 
 <script>
@@ -2349,7 +2366,7 @@ function showPage(page, button=null) {
     if (page === "achievements") v2LoadAchievements();
     if (page === "spin") v2SlotWorld();
     if (page !== "page-armies") v2BossStop();
-    if (page !== "worlds") { v21WorldEpoch++; if(v21Observer)v21Observer.disconnect(); }
+    if (page !== "worlds") { v21WorldEpoch++;  }
 
     if (page === "leaderboards") loadLeaderboards();
 
@@ -2440,7 +2457,7 @@ async function refreshPlayer() {
 
 async function logout() {
     v2BossStop();
-    v21WorldEpoch++; if(v21Observer)v21Observer.disconnect();
+    v21WorldEpoch++; 
 
     try {
         await api("/auth/logout", "POST", {});
@@ -2554,12 +2571,38 @@ async function massSpin(count) {
 }
 
 
+function v22CollectionSummary(s) {
+    const pct=(n,total)=>total?(100*n/total).toFixed(1).replace(/\.0$/,"")+"%":"0%";
+    const completed=s.sets.filter(x=>x.completed).length;
+    const metric=(label,value)=>'<div><strong>'+v2E(value)+'</strong><small>'+v2E(label)+'</small></div>';
+    const list=(label,names)=>names.length?'<p><strong>'+label+'</strong> '+names.map(v2E).join(", ")+'</p>':"";
+    const target=document.getElementById("v22-summary");
+    const expanded=new Set([...target.querySelectorAll("details[open]")].map(el=>el.dataset.set));
+    target.innerHTML='<div class="card"><h3>Collection statistics</h3><div class="v22-metrics">'+
+        metric("Total copies",v2N(s.total))+metric("Unique bots",s.unique+" / "+s.size)+
+        metric("Completion",pct(s.unique,s.size))+metric("Missing",s.size-s.unique)+
+        metric("Duplicates",s.total-s.unique)+metric("Set Energon earned",v2N(s.earned))+'</div>'+
+        v2Bar(s.unique,s.size)+'<table><thead><tr><th>Rarity</th><th>Unique</th><th>Copies</th><th>Complete</th></tr></thead><tbody>'+
+        s.rarity.map(r=>'<tr><td>'+v2E(r.name)+'</td><td>'+r.owned+'/'+r.size+'</td><td>'+v2N(r.copies)+'</td><td>'+pct(r.owned,r.size)+'</td></tr>').join("")+
+        '</tbody></table></div><div class="card"><h3>Collection Sets · '+completed+'/'+s.sets.length+'</h3>'+
+        '<p class="muted">Own every bot in a set at once to earn its reward automatically. Completed sets stay completed after trades.</p>'+
+        s.sets.map((x,i)=>{
+            const size=x.owned.length+x.missing.length;
+            return '<details class="v22-set" data-set="'+i+'" '+(expanded.has(String(i))?'open':'')+'><summary><strong>'+v2E(x.name)+'</strong> · '+
+                (x.completed?'✓ Completed':x.owned.length+'/'+size)+'<span>'+v2N(x.reward)+' Energon'+(x.completed?' paid':'')+'</span></summary>'+
+                '<p>Currently owned '+x.owned.length+'/'+size+'</p>'+v2Bar(x.owned.length,size)+list("Owned",x.owned)+list("Missing",x.missing)+'</details>';
+        }).join("")+'</div>';
+}
+
 async function loadCollection() {
 
     try {
 
+        const owner = currentUsername;
         const d = await api("/player/collection");
-
+        if (owner !== currentUsername) return;
+        v22CollectionSummary(d.summary);
+        updateEnergon(d.energon);
         currentCollection = d.collection || [];
 
         document.getElementById("homeCollection").textContent =
@@ -2727,8 +2770,7 @@ async function openTransformerProfile(name) {
     document.getElementById("profileDescription").textContent = "";
     document.getElementById("profileStats").innerHTML = "";
 
-    document.getElementById("profileImageArea").innerHTML =
-        '<div class="profile-placeholder">Loading character image...</div>';
+    renderProfileFallback(name, "");
 
     try {
 
@@ -2765,7 +2807,7 @@ async function openTransformerProfile(name) {
 
             }).join("");
 
-        loadTransformerImage(d.name, d.rarity, requestId);
+        renderProfileFallback(d.name, d.rarity);
 
     } catch (e) {
         if (requestId !== profileRequestId) return;
@@ -2775,7 +2817,7 @@ async function openTransformerProfile(name) {
 }
 
 
-function renderProfileFallback(transformer, rarity, loading=false) {
+function renderProfileFallback(transformer, rarity) {
     const area = document.getElementById("profileImageArea");
     const initials = transformer.split(/\s+/).map(part => part[0]).slice(0,2).join("").toUpperCase();
     area.innerHTML = `
@@ -2783,63 +2825,9 @@ function renderProfileFallback(transformer, rarity, loading=false) {
             <div class="profile-art-mark">${escapeHTML(initials)}</div>
             <strong>${escapeHTML(transformer)}</strong>
             <span>${escapeHTML(rarity)}</span>
-            <span class="muted">${loading ? "Looking for profile artwork..." : "Character artwork not available yet."}</span>
+
         </div>`;
 }
-
-async function loadTransformerImage(transformer, rarity, requestId) {
-    if (requestId !== profileRequestId) return;
-    const area = document.getElementById("profileImageArea");
-    renderProfileFallback(transformer, rarity, true);
-    const fallback = () => {
-        if (requestId === profileRequestId) renderProfileFallback(transformer, rarity);
-    };
-
-    try {
-        const data = await api(
-            "/player/transformers/" + encodeURIComponent(transformer) + "/image"
-        );
-        if (requestId !== profileRequestId) return;
-        if (!data.image_url) return fallback();
-
-        const img = document.createElement("img");
-        img.className = "profile-image";
-        img.alt = transformer + " character image";
-        img.referrerPolicy = "no-referrer";
-        img.onerror = fallback;
-        img.onload = () => {
-            if (requestId !== profileRequestId) return;
-            area.replaceChildren(img);
-            if (data.attribution || data.source_url) {
-                const credit = document.createElement("div");
-                credit.className = "profile-art-credit";
-                credit.textContent = data.attribution || "Image source";
-                if (data.source_url) {
-                    const source = document.createElement("a");
-                    source.href = data.source_url;
-                    source.target = "_blank";
-                    source.rel = "noopener noreferrer";
-                    source.textContent = " · View source";
-                    credit.appendChild(source);
-                }
-                if (data.license_url) {
-                    const license = document.createElement("a");
-                    license.href = data.license_url;
-                    license.target = "_blank";
-                    license.rel = "noopener noreferrer";
-                    license.textContent = " · License";
-                    credit.appendChild(license);
-                }
-                area.appendChild(credit);
-            }
-        };
-        // Register load/error handlers before assigning the source.
-        img.src = data.image_url;
-    } catch (e) {
-        fallback();
-    }
-}
-
 
 function closeProfile() {
     profileRequestId++;
@@ -3496,17 +3484,17 @@ function v2Active(id) { return document.getElementById(id)?.classList.contains("
 // V2.1 Worlds catalogue only.
 const v21Rarities = ["Common","Rare","Epic","Legendary","Mythic","Godly"];
 let v21WorldEpoch = 0;
-let v21Observer = null;
+
 
 function v21CatalogueCard(b) {
     const rarity = v21Rarities.includes(b.rarity) ? b.rarity.toLowerCase() : "common";
     const initials = b.name.split(" ").map(s=>s[0]).join("").slice(0,3).toUpperCase();
-    return '<article class="v21-bot v21-'+rarity+(b.owned?' v21-owned':' v21-unowned')+'" data-name="'+v2E(b.name)+'" data-owned="'+(b.owned?'yes':'no')+'" data-local="'+v2E(b.local_image_url||"")+'">'+
+    return '<article class="v21-bot v21-'+rarity+(b.owned?' v21-owned':' v21-unowned')+'" data-name="'+v2E(b.name)+'" data-owned="'+(b.owned?'yes':'no')+'">' +
         '<div class="v21-portrait"><div class="v21-art-fallback" aria-hidden="true">'+
         (b.owned?'<span class="v21-initials">'+v2E(initials)+'</span>':'<span class="v21-silhouette"></span>')+
-        '</div><img hidden alt="'+v2E(b.owned?b.name:"Undiscovered Transformer silhouette")+'" decoding="async"></div>'+
+        '</div></div>'+
         '<div class="v21-caption"><strong>'+v2E(b.name)+'</strong><span class="v21-rarity">'+v2E(b.rarity)+'</span><small>'+ (b.owned?'✓ Collected':'Not collected')+'</small></div>'+
-        '<div class="v21-image-credit" hidden></div></article>';
+        '</article>';
 }
 
 function v21CatalogueGroups(catalogue) {
@@ -3518,97 +3506,9 @@ function v21CatalogueGroups(catalogue) {
     }).join("");
 }
 
-function v21SafeImageUrl(url) {
-    if(typeof url!=="string"||!url)return false;
-    if(url.startsWith("/profile-images/"))return true;
-    try {const u=new URL(url);return u.protocol==="https:"&&u.hostname==="upload.wikimedia.org";}
-    catch(e){return false;}
-}
-
-// Only display a real dark silhouette when the owner-supplied artwork has
-// transparency. An opaque photo would turn into a black rectangle.
-function v21TransparentImage(img) {
-    try{
-        const canvas=document.createElement("canvas");canvas.width=48;canvas.height=48;
-        const ctx=canvas.getContext("2d",{willReadFrequently:true});
-        if(!ctx)return false;
-        ctx.drawImage(img,0,0,48,48);
-        const pixels=ctx.getImageData(0,0,48,48).data;
-        let clear=0,solid=0;
-        for(let i=3;i<pixels.length;i+=4){if(pixels[i]<40)clear++;if(pixels[i]>180)solid++;}
-        return clear>115&&solid>115;
-    }catch(e){return false;}
-}
-function v21ImageCredit(card,result) {
-    const el=card.querySelector(".v21-image-credit");
-    if(!result.attribution||!result.source_url)return;
-    el.textContent=result.attribution+" ";
-    try{
-        const url=new URL(result.source_url);
-        if(url.protocol==="https:"&&url.hostname==="commons.wikimedia.org"){
-            const a=document.createElement("a");a.href=url.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Source";el.appendChild(a);
-        }
-        if(result.license_url){
-            const license=new URL(result.license_url);
-            if(license.protocol==="https:"){
-                const a=document.createElement("a");a.href=license.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent=" · License";el.appendChild(a);
-            }
-        }
-    }catch(e){}
-    el.hidden=false;
-}
-
-function v21RevealImage(card,result,stillCurrent) {
-    if(!stillCurrent()||!card.isConnected||!v21SafeImageUrl(result.image_url))return;
-    const img=card.querySelector("img"),fallback=card.querySelector(".v21-art-fallback");
-    const owned=card.dataset.owned==="yes";
-    img.onload=()=>{
-        if(!stillCurrent()||!card.isConnected)return;
-        if(!owned&&!v21TransparentImage(img))return;
-        img.hidden=false;fallback.hidden=true;
-        if(owned)v21ImageCredit(card,result);
-    };
-    img.onerror=()=>{img.hidden=true;fallback.hidden=false;};
-    img.src=result.image_url;
-}
-
-function v21LoadCatalogueImages(root,epoch,user) {
-    if(v21Observer)v21Observer.disconnect();
-    const stillCurrent=()=>epoch===v21WorldEpoch&&user===currentUsername&&v2Active("worlds");
-    const queue=[];
-    let running=0;
-    function pump(){
-        while(stillCurrent()&&running<3&&queue.length){
-            const card=queue.shift();running++;
-            (async()=>{
-                try{
-                    if(!stillCurrent()||!card.isConnected)return;
-                    if(card.dataset.local){
-                        v21RevealImage(card,{image_url:card.dataset.local},stillCurrent);
-                    }else if(card.dataset.owned==="yes"){
-                        const result=await api("/player/transformers/"+encodeURIComponent(card.dataset.name)+"/image");
-                        v21RevealImage(card,result,stillCurrent);
-                    }
-                }catch(e){/* Keep the initials or silhouette when artwork is unavailable. */}
-                finally{running--;pump();}
-            })();
-        }
-    }
-    const cards=[...root.querySelectorAll(".v21-bot")].filter(c=>c.dataset.local||c.dataset.owned==="yes");
-    if("IntersectionObserver" in window){
-        const observer=new IntersectionObserver(entries=>{
-            if(!stillCurrent()){observer.disconnect();return;}
-            for(const entry of entries){
-                if(entry.isIntersecting){observer.unobserve(entry.target);queue.push(entry.target);}
-            }
-            pump();
-        },{rootMargin:"180px"});
-        v21Observer=observer;cards.forEach(card=>observer.observe(card));
-    }else{queue.push(...cards);pump();}
-}
 async function v2LoadWorlds() {
     const el=document.getElementById("v2-world-list"), user=currentUsername, epoch=++v21WorldEpoch;
-    if(v21Observer)v21Observer.disconnect();
+    
     el.textContent="Loading worlds...";
     try {
         const d=await api("/worlds");
@@ -3624,7 +3524,7 @@ async function v2LoadWorlds() {
               '<button '+(d.selected_world===w.id?'disabled':'')+' onclick="v2SelectWorld('+w.id+')">'+(d.selected_world===w.id?'Selected':'Travel to '+v2E(w.name))+'</button>')+
             '<details open><summary>Transformer catalogue</summary>'+v21CatalogueGroups(w.catalogue)+'</details></div>').join("");
         document.getElementById("v2-slot-world").textContent=d.worlds.find(w=>w.id===d.selected_world)?.name || "Cybertron";
-        v21LoadCatalogueImages(el,epoch,user);
+
     } catch(e) { if(epoch===v21WorldEpoch&&user===currentUsername&&v2Active("worlds")) v2Error(el,e); }
 }
 async function v2SelectWorld(world) {
@@ -6905,8 +6805,7 @@ def v2_world_view(con, player_id):
     state = v2_collection_checkpoint(con, player_id)
     worlds = []
     for world, title in V2_WORLD_NAMES.items():
-        catalogue = [{"name": n, "rarity": r, "owned": n in state["owned_names"],
-                      "local_image_url": "/profile-images/" + urllib.parse.quote(n) if profile_image_file(n) else None}
+        catalogue = [{"name": n, "rarity": r, "owned": n in state["owned_names"]}
                      for r in BOTS for n in v2_world_pool(world, r)]
         worlds.append({"id": world, "name": title, "unlocked": world == 1 or state["earth_unlocked"],
                        "catalogue": catalogue, "owned": sum(x["owned"] for x in catalogue)})
@@ -7515,3 +7414,94 @@ def v2_before_disband(con, army_id):
     """,(army_id,)).fetchall():
         v2_rank_progress(con,p["player_id"],p["rank"])
     v2_boss_disband(con,army_id)
+
+
+# V2.2 Collection Sets. Stable keys preserve the award if a set is renamed.
+V22_CATALOGUE = tuple(n for group in BOTS.values() for n in group)
+V22_DECEPTICONS = (
+    "Spyglass", "Spectro", "Skywarp", "Thundercracker", "Viewfinder",
+    "Shockwave", "Soundwave", "Blitzwing", "Megatron", "Starscream", "Sixshot"
+)
+# Unicron is independent. Metroplex belongs to the Autobots.
+V22_AUTOBOTS = tuple(n for n in V22_CATALOGUE if n not in V22_DECEPTICONS and n != "Unicron")
+V22_SETS = (
+    ("autobots", "Autobots", 1500, V22_AUTOBOTS),
+    ("decepticons", "Decepticons", 1500, V22_DECEPTICONS),
+    ("seekers", "Seekers", 300, ("Starscream", "Skywarp", "Thundercracker")),
+    ("reflector", "Reflector", 250, ("Spyglass", "Spectro", "Viewfinder")),
+    ("triple", "Triple Changers", 300, ("Springer", "Blitzwing")),
+    ("rivals", "Prime Rivals", 500, ("Optimus Prime", "Megatron")),
+    ("titans", "Titans", 2000, ("Unicron", "Metroplex")),
+    ("cybertron", "Cybertron Completionist", 2500,
+     tuple(n for r in BOTS for n in v2_world_pool(1, r))),
+    ("earth", "Earth Completionist", 2500,
+     tuple(n for r in BOTS for n in v2_world_pool(2, r))),
+    ("ultimate", "Ultimate Collector", 5000, V22_CATALOGUE),
+)
+
+
+def v22_award(con, pid, names):
+    # Insert and credit in the caller's transaction. Only rows newly inserted
+    # by this transaction can contribute to the player's balance.
+    eligible = [(k, amount) for k, _, amount, required in V22_SETS
+                if required and names.issuperset(required)]
+    if not eligible:
+        return 0
+    values = ",".join(["(%s,%s,%s)"] * len(eligible))
+    params = tuple(value for k, amount in eligible for value in (pid, k, amount))
+    inserted = con.execute(
+        "INSERT INTO v22_set_rewards (player_id,set_key,energon) VALUES " + values +
+        " ON CONFLICT (player_id,set_key) DO NOTHING RETURNING energon", params
+    ).fetchall()
+    earned = sum(r["energon"] for r in inserted)
+    if earned:
+        con.execute("UPDATE players SET energon=energon+%s WHERE id=%s", (earned, pid))
+    return earned
+
+
+def v22_after_gain(con, pid):
+    # Serialize simultaneous gains before reading the updated inventory.
+    con.execute("SELECT id FROM players WHERE id=%s FOR NO KEY UPDATE", (pid,))
+    owned = get_collection(con, pid)
+    state = v2_collection_checkpoint(con, pid, owned)
+    return v22_award(con, pid, state["owned_names"])
+
+
+@app.on_event("startup")
+def startup_v22_sets():
+    with db() as con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS v22_set_rewards (
+                player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+                set_key TEXT NOT NULL,
+                energon INTEGER NOT NULL CHECK (energon > 0),
+                earned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (player_id, set_key)
+            )
+        """)
+        first = con.execute("""
+            INSERT INTO app_migrations(migration_key) VALUES (%s)
+            ON CONFLICT DO NOTHING RETURNING migration_key
+        """, ("v22_collection_sets_initial_credit",)).fetchone()
+        if first:
+            rows = con.execute("""
+                SELECT player_id, array_agg(transformer) AS names
+                FROM collection WHERE quantity > 0 GROUP BY player_id ORDER BY player_id
+            """).fetchall()
+            for row in rows:
+                v22_award(con, row["player_id"], set(row["names"]))
+
+
+def v22_summary(items, ledger):
+    counts = {r["transformer"]: r["quantity"] for r in items if r["quantity"] > 0}
+    names = set(counts).intersection(V22_CATALOGUE)
+    paid = {r["set_key"]: r["energon"] for r in ledger}
+    sets = []
+    for key, label, reward, required in V22_SETS:
+        sets.append({"name": label, "reward": paid.get(key, reward), "completed": key in paid,
+                     "owned": [n for n in required if n in names],
+                     "missing": [n for n in required if n not in names]})
+    rarity = [{"name": r, "owned": len(names.intersection(pool)), "size": len(pool),
+               "copies": sum(counts.get(n, 0) for n in pool)} for r, pool in BOTS.items()]
+    return {"total": sum(counts.values()), "unique": len(names), "size": len(V22_CATALOGUE),
+            "rarity": rarity, "sets": sets, "earned": sum(paid.values())}
