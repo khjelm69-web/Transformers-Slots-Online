@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.3
+# TRANSFORMERS SLOTS ONLINE V2.4
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -63,11 +63,11 @@ BOTS = {
     ],
     "Epic": [
         "Wheeljack", "Arcee", "Ultra Magnus",
-        "Hot Rod", "Prowl", "Red Alert"
+        "Hot Rod", "Prowl", "Red Alert", "Kitewire", "Tideforge"
     ],
     "Legendary": [
         "Ratchet", "Ironhide", "Shockwave",
-        "Jazz", "Soundwave", "Blitzwing", "Mirage"
+        "Jazz", "Soundwave", "Blitzwing", "Mirage", "Polarflare", "Riftmantle", "Echoquill"
     ],
     "Mythic": [
         "Optimus Prime", "Megatron", "Bumblebee",
@@ -127,6 +127,11 @@ PROFILE_STATS = {
     "Ratchet": (55, 45, 90, 65, 60),
     "Ironhide": (90, 45, 65, 90, 85),
     "Shockwave": (75, 55, 100, 85, 95),
+    "Kitewire": (55, 95, 85, 55, 65),
+    "Tideforge": (85, 45, 70, 95, 70),
+    "Polarflare": (75, 85, 85, 65, 95),
+    "Riftmantle": (95, 50, 75, 100, 80),
+    "Echoquill": (65, 90, 100, 65, 85),
     "Mirage": (60, 95, 90, 60, 70),
     "Jazz": (65, 90, 75, 65, 75),
     "Soundwave": (70, 65, 95, 85, 90),
@@ -170,6 +175,11 @@ PROFILE_DESCRIPTIONS = {
     "Ratchet": "The Autobots' chief medic.",
     "Ironhide": "A tough and experienced Autobot warrior.",
     "Shockwave": "A logical Decepticon scientist.",
+    "Kitewire": "A storm scout who flies a conductive kite above the clouds to map hidden transmitters.",
+    "Tideforge": "A salvage diver who welds wrecks into seawalls before the next tide.",
+    "Polarflare": "A polar rescue pilot who burns a trail of light through whiteouts.",
+    "Riftmantle": "A tunnel guardian who catches collapsing rock in a folding shield.",
+    "Echoquill": "A radio specialist who can pick out a single distress call in a solar storm.",
     "Mirage": "A fast Autobot scout who relies on speed and intelligence.",
     "Jazz": "A stylish Autobot specialist known for adaptability.",
     "Soundwave": "A loyal Decepticon communications officer.",
@@ -1986,13 +1996,35 @@ th,td{padding:8px 5px}
 #collection .v22-set summary span{display:block;color:#84d7ef;font-size:13px}
 #collection #v22-summary table{width:100%}
 @media(max-width:420px){#collection #v22-summary :is(td,th){font-size:11px;padding:7px 2px}}
+#aurora-panel{margin:16px 0;border:1px solid #407d8c;border-radius:16px;overflow:hidden;background:radial-gradient(ellipse at 96% -10%,#265d60,transparent 53%),linear-gradient(140deg,#122239,#08121f);color:#e4f5ff;padding:clamp(12px,3vw,24px);text-align:left}
+#aurora-panel h3{margin:5px 0;color:#fff;font-size:24px}
+#aurora-panel p{font-size:14px;line-height:1.45;margin:8px 0}
+#aurora-panel .au-label{font-size:11px;font-weight:bold;letter-spacing:1.6px;color:#78edcf}
+.au-badge{width:42px;height:42px;display:block;margin:auto;filter:drop-shadow(0 0 6px currentColor)}
+.v21-portrait .au-badge{width:64px;height:64px}
+#aurora-panel .au-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:12px 0}
+#aurora-panel button{margin:0;width:auto;min-width:0;min-height:44px;white-space:normal}
+#aurora-panel .au-pick{border:1px solid #496175;background:#0d192b;color:white;padding:10px 2px;position:relative;font-size:13px;overflow-wrap:anywhere}
+#aurora-panel .au-pick[aria-pressed=true]{background:#193c46;border-color:#78edcf}
+#aurora-panel .au-pick b{position:absolute;top:4px;right:6px;color:#78edcf}
+#aurora-panel small{display:block;font-size:11px;color:#bdd2e2}
+#aurora-panel .au-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:5px 0}
+#aurora-panel .au-row span{text-align:center;padding:9px 2px;background:#203349;border-radius:7px;overflow-wrap:anywhere;font-size:13px}
+#aurora-panel .au-row .exact{background:#124c43;color:#89fadc}
+#aurora-panel .au-row .move{background:#493917;color:#ffdf86}
+#aurora-panel .au-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#aurora-panel .au-actions button:first-child{background:#7aefd1;color:#06252c;font-weight:700}
+#aurora-panel button:disabled{opacity:.5}
+#aurora-panel button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media(max-width:560px){#aurora-panel .au-grid{grid-template-columns:repeat(6,minmax(0,1fr))}#aurora-panel .au-pick{grid-column:span 2}#aurora-panel .au-pick:nth-child(4){grid-column:2/span 2}#aurora-panel .au-row span{font-size:11px}}
+
 </style>
 </head>
 
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.3</span></h1>
+<h1>Transformers Slots <span class="version">v2.4</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2090,6 +2122,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.4 · Aurora Five</h3><p>Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
     <div class="card"><h3>UPDATE 2.1</h3><p>Cliffjumper joins Earth as a Common Transformer. The Worlds catalogue now shows collected artwork, undiscovered silhouettes and rarity colours.</p></div>
@@ -2269,7 +2302,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.3</footer>
+<footer>Transformers Slots Online • V2.4</footer>
 
 
 <script>
@@ -3489,12 +3522,88 @@ const v21Rarities = ["Common","Rare","Epic","Legendary","Mythic","Godly"];
 let v21WorldEpoch = 0;
 
 
+const auroraCrew = [["Kitewire", "Epic", "M3 9 12 2 21 9 12 19Z M3 9H21 M12 2V22"], ["Tideforge", "Epic", "M3 9 Q7 3 12 9 T21 9 M3 15 Q7 9 12 15 T21 15 M4 20H20"], ["Polarflare", "Legendary", "M12 2 14 10 22 12 14 14 12 22 10 14 2 12 10 10Z"], ["Riftmantle", "Legendary", "M12 2 21 6 19 16 12 22 5 16 3 6Z M12 2 9 11 15 13 12 22"], ["Echoquill", "Legendary", "M3 12H6L9 4 13 20 17 8 19 12H22"]];
+function auroraBadge(name) {
+    const bot=auroraCrew.find(x=>x[0]===name);
+    if(!bot) return "";
+    return '<svg class="au-badge" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" style="color:'+(bot[1]==="Epic"?"#c498ff":"#ffd166")+'"><path d="'+bot[2]+'"/></svg>';
+}
+function auroraOrder(day) {
+    const pool=[0,1,2,3,4];
+    let n=((day*37+13)%60+60)%60;
+    return [5,4,3].map(size=>{
+        const pick=pool.splice(n%size,1)[0];
+        n=Math.floor(n/size);
+        return pick;
+    });
+}
+function auroraScore(row,answer) {
+    return row.map((id,i)=>id===answer[i]?"exact":answer.includes(id)?"move":"absent");
+}
+function auroraStart(earth) {
+    const panel=document.getElementById("aurora-panel");
+    const day=Math.floor(Date.now()/86400000);
+    const key="aurora24:"+currentUsername;
+    const owned=new Set(earth.catalogue.filter(b=>b.owned).map(b=>b.name));
+    const daily=auroraOrder(day);
+    let answer=daily, picks=[], rows=[], practice=false, saved=true;
+    try {
+        const record=JSON.parse(localStorage.getItem(key)||"null");
+        if(record?.day===day && Array.isArray(record.rows))
+            rows=record.rows.slice(0,5).filter(row=>Array.isArray(row)&&row.length===3&&new Set(row).size===3&&row.every(n=>Number.isInteger(n)&&n>=0&&n<5));
+    } catch { saved=false; }
+    function draw(focus) {
+        const win=rows.some(r=>r.every((v,i)=>v===answer[i]));
+        const end=win||rows.length>=5;
+        const name=i=>auroraCrew[i][0];
+        const tile=(r,i)=>{
+            const marks=auroraScore(r,answer);
+            return '<div class="au-row" aria-label="Scan '+(i+1)+'">'+r.map((id,j)=>'<span class="'+marks[j]+'">'+name(id)+'<small>'+({exact:"✓ Correct",move:"↔ Move",absent:"× Absent"})[marks[j]]+'</small></span>').join("")+'</div>';
+        };
+        panel.innerHTML='<div class="au-label">EARTH  /  '+(practice?'PRACTICE':'DAILY SIGNAL · '+new Date(day*86400000).toISOString().slice(0,10)+' UTC')+'</div>'+
+          '<h3>Aurora Five</h3><p>Three bots sent a distress call. Find them in order in five scans. Tap three different callsigns, then scan. You can play without owning them.</p>'+
+          '<div class="au-grid">'+auroraCrew.map(([n,r],i)=>'<button class="au-pick" data-pick="'+i+'" aria-pressed="'+picks.includes(i)+'" '+(end||(!picks.includes(i)&&picks.length===3)?'disabled':'')+'>'+auroraBadge(n)+n+'<small>'+r+(owned.has(n)?' ✓':'')+'</small><b>'+(picks.includes(i)?picks.indexOf(i)+1:'')+'</b></button>').join("")+'</div>'+
+          '<div aria-live="polite">'+rows.map(tile).join("")+
+          (end?'<p><strong>'+(win?'Signal restored in '+rows.length+'/5!':'Signal lost.')+'</strong> '+answer.map(name).join(' → ')+'</p>':
+            '<div class="au-row">'+[0,1,2].map(i=>'<span>'+(picks[i]===undefined?'Slot '+(i+1):name(picks[i]))+'</span>').join("")+'</div>')+'</div>'+
+          '<div class="au-actions">'+(end?'<button data-action="practice">Practice again</button>':
+          '<button data-action="scan" '+(picks.length===3?'':'disabled')+'>Scan '+(rows.length+1)+'/5</button><button data-action="clear" '+(picks.length?'':'disabled')+'>Clear</button>')+
+          (practice?'<button data-action="daily">Back to daily</button>':'')+'</div>'+
+          '<small>Free puzzle · '+(practice?'Practice does not affect your daily score.':saved?'Scans saved on this device. Resets at midnight UTC.':'Device storage unavailable.')+'</small>'+
+          '<p>Collection bonus · '+auroraCrew.filter(([n])=>owned.has(n)).length+'/5 owned. Hold all five together to earn 1,000 Energon once. The puzzle awards no bots or currency.</p>';
+        if(focus)panel.querySelector(focus)?.focus({preventScroll:true});
+    }
+    panel.onclick=event=>{
+        const b=event.target.closest("button");
+        if(!b||b.disabled)return;
+        if(!practice&&Math.floor(Date.now()/86400000)!==day)return auroraStart(earth);
+        const action=b.dataset.action;
+        if(action==="daily")return auroraStart(earth);
+        if(action==="practice"){
+            const choices=Array.from({length:59},(_,i)=>auroraOrder(day+i+1)).filter(row=>row.join()!==answer.join());
+            answer=choices[Math.floor(Math.random()*choices.length)];
+            practice=true;rows=[];picks=[];
+        }else if(action==="clear")picks=[];
+        else if(action==="scan"&&picks.length===3&&rows.length<5){
+            rows.push(picks);picks=[];
+            if(!practice)try {localStorage.setItem(key,JSON.stringify({day,rows}));}catch{saved=false;}
+        }else if(b.dataset.pick!==undefined){
+            const id=Number(b.dataset.pick);
+            if(picks.includes(id))picks=picks.filter(v=>v!==id);
+            else if(picks.length<3)picks.push(id);
+            return draw(picks.length===3?'[data-action="scan"]':'[data-pick="'+id+'"]');
+        }
+        draw('[data-action="practice"],[data-pick="0"]:enabled');
+    };
+    draw();
+}
+
 function v21CatalogueCard(b) {
     const rarity = v21Rarities.includes(b.rarity) ? b.rarity.toLowerCase() : "common";
     const initials = b.name.split(" ").map(s=>s[0]).join("").slice(0,3).toUpperCase();
     return '<article class="v21-bot v21-'+rarity+(b.owned?' v21-owned':' v21-unowned')+'" data-name="'+v2E(b.name)+'" data-owned="'+(b.owned?'yes':'no')+'">' +
         '<div class="v21-portrait"><div class="v21-art-fallback" aria-hidden="true">'+
-        (b.owned?'<span class="v21-initials">'+v2E(initials)+'</span>':'<span class="v21-silhouette"></span>')+
+        (b.owned?auroraBadge(b.name)||'<span class="v21-initials">'+v2E(initials)+'</span>':'<span class="v21-silhouette"></span>')+
         '</div></div>'+
         '<div class="v21-caption"><strong>'+v2E(b.name)+'</strong><span class="v21-rarity">'+v2E(b.rarity)+'</span><small>'+ (b.owned?'✓ Collected':'Not collected')+'</small></div>'+
         '</article>';
@@ -3520,12 +3629,13 @@ async function v2LoadWorlds() {
         const total=d.worlds.reduce((sum,w)=>sum+w.catalogue.length,0);
         const collected=d.worlds.reduce((sum,w)=>sum+w.owned,0);
         el.innerHTML='<div class="card v21-total"><h3>World Catalogue</h3><p>'+collected+' / '+total+' Transformers collected</p>'+v2Bar(collected,total)+'</div>'+
-            d.worlds.map(w=>'<div class="card v2-world '+(w.id===2?'v2-earth':'v2-cybertron')+'">'+
+            '<div id="aurora-panel"></div>'+d.worlds.map(w=>'<div class="card v2-world '+(w.id===2?'v2-earth':'v2-cybertron')+'">'+
             '<h3>'+v2E(w.name)+'</h3><p>'+ (w.id===1?'Your original home world.':'A second planet with a different capsule catalogue and daily and weekly missions.')+'</p>'+
             '<p>'+w.owned+' / '+w.catalogue.length+' Transformers collected</p>'+v2Bar(w.owned,w.catalogue.length)+
             (!w.unlocked?'<p>Locked: collect all '+cyber.catalogue.length+' Cybertron Transformers ('+cyber.owned+'/'+cyber.catalogue.length+').</p>':
               '<button '+(d.selected_world===w.id?'disabled':'')+' onclick="v2SelectWorld('+w.id+')">'+(d.selected_world===w.id?'Selected':'Travel to '+v2E(w.name))+'</button>')+
             '<details open><summary>Transformer catalogue</summary>'+v21CatalogueGroups(w.catalogue)+'</details></div>').join("");
+        auroraStart(d.worlds[1]);
         document.getElementById("v2-slot-world").textContent=d.worlds.find(w=>w.id===d.selected_world)?.name || "Cybertron";
 
     } catch(e) { if(epoch===v21WorldEpoch&&user===currentUsername&&v2Active("worlds")) v2Error(el,e); }
@@ -3980,6 +4090,8 @@ def army_member_count(con, army_id):
     return row["amount"]
 
 
+AURORA_FIVE = ('Kitewire', 'Tideforge', 'Polarflare', 'Riftmantle', 'Echoquill')
+
 def make_merchant_stock(rank):
 
     odds = ARMY_RANK_ODDS.get(rank, ARMY_RANK_ODDS["Bronze"])
@@ -3989,7 +4101,7 @@ def make_merchant_stock(rank):
     catalogue = [
         (rarity, name)
         for rarity, names in BOTS.items()
-        for name in names
+        for name in names if name not in AURORA_FIVE
     ]
 
     attempts = 0
@@ -3998,7 +4110,7 @@ def make_merchant_stock(rank):
         attempts += 1
 
         rarity = weighted_choice(odds)
-        available = BOTS.get(rarity, [])
+        available = [n for n in BOTS.get(rarity, []) if n not in AURORA_FIVE]
 
         if not available:
             continue
@@ -4055,7 +4167,7 @@ def replace_merchant_item(con, army_id, rank, transformer, stock):
     # Keep the other two items and the original 24-hour refresh timer.
     other_names = {item["transformer"] for item in stock}
     available = {
-        rarity: [name for name in names if name not in other_names]
+        rarity: [name for name in names if name not in other_names and name not in AURORA_FIVE]
         for rarity, names in BOTS.items()
     }
     odds = {
@@ -7509,6 +7621,7 @@ V22_SETS = (
     ("earth", "Earth Completionist", 2500,
      tuple(n for r in BOTS for n in v2_world_pool(2, r))),
     ("ultimate", "Ultimate Collector", 5000, V22_CATALOGUE),
+    ("aurora5", "Aurora Five", 1000, AURORA_FIVE),
 )
 
 
