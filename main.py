@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.4.1
+# TRANSFORMERS SLOTS ONLINE V2.4
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -2024,7 +2024,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.4.1</span></h1>
+<h1>Transformers Slots <span class="version">v2.4</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2122,7 +2122,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
-    <div class="card"><h3>UPDATE 2.4.1 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron replace the five original Earth additions. Existing copies carry over. Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
+    <div class="card"><h3>UPDATE 2.4 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron have arrived on Earth! Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
     <div class="card"><h3>UPDATE 2.1</h3><p>Cliffjumper joins Earth as a Common Transformer. The Worlds catalogue now shows collected artwork, undiscovered silhouettes and rarity colours.</p></div>
@@ -2302,7 +2302,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.4.1</footer>
+<footer>Transformers Slots Online • V2.4</footer>
 
 
 <script>
