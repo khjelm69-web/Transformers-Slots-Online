@@ -950,6 +950,8 @@ def transformer_profile(
         "rarity": rarity,
         "quantity": item["quantity"],
         "description": PROFILE_DESCRIPTIONS[transformer],
+        "raid_strength": RAID_STRENGTH[rarity],
+        "raid_dps": RAID_BASE_DPS * RAID_STRENGTH[rarity],
         "image_page": PROFILE_IMAGE_PAGES[transformer],
         "stats": {
             "Strength": stats[0],
@@ -2122,7 +2124,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
-    <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
+    <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Each rarity gains 50% raid attack damage over the previous tier. Level 15 fields a Legendary in every lane. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
     <div class="card"><h3>UPDATE 2.4 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron have arrived on Earth! Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
@@ -2819,7 +2821,8 @@ async function openTransformerProfile(name) {
         document.getElementById("profileName").textContent = d.name;
         document.getElementById("profileRarity").textContent = d.rarity;
         document.getElementById("profileQuantity").textContent = d.quantity;
-        document.getElementById("profileDescription").textContent = d.description;
+        document.getElementById("profileDescription").textContent = d.description +
+            (d.raid_strength ? " Raid strength "+d.raid_strength+"× · "+d.raid_dps+" damage per second." : "");
 
         document.getElementById("profileStats").innerHTML =
             Object.entries(d.stats).map(([statName, value]) => {
@@ -5249,13 +5252,18 @@ def exchange_cores(data: CoreExchange, player=Depends(current_player)):
 RAID_LANES = (70, 210, 350, 490, 630)
 
 
+RAID_STRENGTH = {tier: 1.5 ** i for i, tier in enumerate(
+    ("Common", "Rare", "Epic", "Legendary", "Mythic", "Godly"))}
+RAID_BASE_DPS = 64
+
+
 def raid_guards(level):
     count = min(5, 1 + (level-1)//2)
     pool = ("Spyglass","Spectro","Skywarp","Thundercracker","Viewfinder")
     elite = ("Shockwave","Soundwave","Blitzwing","Galvatron","Jazz")
     guards = []
     for i,lane in enumerate((2,0,4,1,3)[:count]):
-        name = (elite if i < max(0, level-7) else pool)[(level+i)%5]
+        name = (elite if i < max(0, level-10) else pool)[(level+i)%5]
         strength,speed,intel,armour,power = PROFILE_STATS[name]
         hp = 30 + level*13 + armour//2 + max(0,level-10)*22
         guards.append(dict(id=f"guard-{lane}",kind="guard",name=name,rarity=rarity_of(name),
@@ -5274,7 +5282,7 @@ def new_raid_battle(level, team):
         bots.append({
             "id": i, "name": name, "hp": health, "max_hp": health,
             "speed": 28 + speed * 0.30,
-            "damage": 16 + firepower * 0.42 + strength * 0.18,
+            "damage": RAID_BASE_DPS * RAID_STRENGTH[rarity_of(name)],
             "range": 38 + intelligence * 0.35,
             "ability_power": 50 + intelligence * 1.25,
             "ability_used": False, "deployed": False, "lane": None,
@@ -6076,7 +6084,7 @@ function renderArmyDashboard() {
             </div>
             <div id="core-note" role="status"></div>
           </div>
-          <p>Each bot stays in its lane. All lanes lead to the same HQ. On levels 11–15 the HQ fires back at every bot in reach.</p>
+          <p>Each rarity hits 1.5× as hard as the previous one. Each bot stays in its lane. All lanes lead to the same HQ. On levels 11–15 the HQ fires back at every bot in reach.</p>
 
           <p class="army-muted">Choose a level and any owned Transformers within your team-slot limit. Deploy them to a lane, clear the defences and destroy the HQ before time runs out.</p>
           <label class="army-label">Raid level (1–15)</label>
@@ -6734,7 +6742,7 @@ function armyRaidRender(result) {
     }
     document.getElementById("raid-battle-bots").innerHTML=state.bots.map(bot=>`
       <div class="army-row">
-        <div><strong>#${bot.id+1} · ${armyEscape(bot.name)}</strong>
+        <div><strong>#${bot.id+1} · ${armyEscape(bot.name)}</strong> · ${Number(bot.damage.toFixed(2))} DPS
         <div class="army-small">${bot.deployed ? "Lane "+(bot.lane+1)+" · "+Math.ceil(bot.hp) + " / " + bot.max_hp + " HP" : "In reserve"}</div></div>
         ${!running ? "" : !bot.deployed ? `<button class="army-btn ${bot.id===armyBattleSelected?"primary":""}" onclick="armyRaidSelectBot(${bot.id})">${bot.id===armyBattleSelected?"Selected":"Select"}</button>`
           : bot.hp>0 && !bot.ability_used ? `<button class="army-btn" onclick="armyRaidAction('ability',${bot.id})">Overcharge</button>` : bot.hp<=0 ? "Defeated" : "Ability used"}
