@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.4
+# TRANSFORMERS SLOTS ONLINE V2.4.1
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -63,11 +63,11 @@ BOTS = {
     ],
     "Epic": [
         "Wheeljack", "Arcee", "Ultra Magnus",
-        "Hot Rod", "Prowl", "Red Alert", "Kitewire", "Tideforge"
+        "Hot Rod", "Prowl", "Red Alert", "Snarl", "Sludge"
     ],
     "Legendary": [
         "Ratchet", "Ironhide", "Shockwave",
-        "Jazz", "Soundwave", "Blitzwing", "Mirage", "Polarflare", "Riftmantle", "Echoquill"
+        "Jazz", "Soundwave", "Blitzwing", "Mirage", "Rodimus Prime", "Omega Supreme", "Galvatron"
     ],
     "Mythic": [
         "Optimus Prime", "Megatron", "Bumblebee",
@@ -127,11 +127,11 @@ PROFILE_STATS = {
     "Ratchet": (55, 45, 90, 65, 60),
     "Ironhide": (90, 45, 65, 90, 85),
     "Shockwave": (75, 55, 100, 85, 95),
-    "Kitewire": (55, 95, 85, 55, 65),
-    "Tideforge": (85, 45, 70, 95, 70),
-    "Polarflare": (75, 85, 85, 65, 95),
-    "Riftmantle": (95, 50, 75, 100, 80),
-    "Echoquill": (65, 90, 100, 65, 85),
+    "Snarl": (85, 45, 60, 95, 70),
+    "Sludge": (95, 40, 55, 95, 70),
+    "Rodimus Prime": (75, 85, 85, 65, 95),
+    "Omega Supreme": (95, 50, 75, 100, 80),
+    "Galvatron": (90, 65, 85, 75, 100),
     "Mirage": (60, 95, 90, 60, 70),
     "Jazz": (65, 90, 75, 65, 75),
     "Soundwave": (70, 65, 95, 85, 90),
@@ -175,11 +175,11 @@ PROFILE_DESCRIPTIONS = {
     "Ratchet": "The Autobots' chief medic.",
     "Ironhide": "A tough and experienced Autobot warrior.",
     "Shockwave": "A logical Decepticon scientist.",
-    "Kitewire": "A storm scout who flies a conductive kite above the clouds to map hidden transmitters.",
-    "Tideforge": "A salvage diver who welds wrecks into seawalls before the next tide.",
-    "Polarflare": "A polar rescue pilot who burns a trail of light through whiteouts.",
-    "Riftmantle": "A tunnel guardian who catches collapsing rock in a folding shield.",
-    "Echoquill": "A radio specialist who can pick out a single distress call in a solar storm.",
+    "Snarl": "A Dinobot who puts strength and armour first.",
+    "Sludge": "A Dinobot built for close combat and long battles.",
+    "Rodimus Prime": "The upgraded form of Hot Rod. A fast Autobot leader.",
+    "Omega Supreme": "A heavily armoured Autobot guardian.",
+    "Galvatron": "A Decepticon commander with devastating firepower.",
     "Mirage": "A fast Autobot scout who relies on speed and intelligence.",
     "Jazz": "A stylish Autobot specialist known for adaptability.",
     "Soundwave": "A loyal Decepticon communications officer.",
@@ -2024,7 +2024,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.4</span></h1>
+<h1>Transformers Slots <span class="version">v2.4.1</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2122,7 +2122,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
-    <div class="card"><h3>UPDATE 2.4 · Aurora Five</h3><p>Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
+    <div class="card"><h3>UPDATE 2.4.1 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron replace the five original Earth additions. Existing copies carry over. Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
     <div class="card"><h3>UPDATE 2.1</h3><p>Cliffjumper joins Earth as a Common Transformer. The Worlds catalogue now shows collected artwork, undiscovered silhouettes and rarity colours.</p></div>
@@ -2302,7 +2302,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.4</footer>
+<footer>Transformers Slots Online • V2.4.1</footer>
 
 
 <script>
@@ -3522,7 +3522,7 @@ const v21Rarities = ["Common","Rare","Epic","Legendary","Mythic","Godly"];
 let v21WorldEpoch = 0;
 
 
-const auroraCrew = [["Kitewire", "Epic", "M3 9 12 2 21 9 12 19Z M3 9H21 M12 2V22"], ["Tideforge", "Epic", "M3 9 Q7 3 12 9 T21 9 M3 15 Q7 9 12 15 T21 15 M4 20H20"], ["Polarflare", "Legendary", "M12 2 14 10 22 12 14 14 12 22 10 14 2 12 10 10Z"], ["Riftmantle", "Legendary", "M12 2 21 6 19 16 12 22 5 16 3 6Z M12 2 9 11 15 13 12 22"], ["Echoquill", "Legendary", "M3 12H6L9 4 13 20 17 8 19 12H22"]];
+const auroraCrew = [["Snarl", "Epic", "M3 9 12 2 21 9 12 19Z M3 9H21 M12 2V22"], ["Sludge", "Epic", "M3 9 Q7 3 12 9 T21 9 M3 15 Q7 9 12 15 T21 15 M4 20H20"], ["Rodimus Prime", "Legendary", "M12 2 14 10 22 12 14 14 12 22 10 14 2 12 10 10Z"], ["Omega Supreme", "Legendary", "M12 2 21 6 19 16 12 22 5 16 3 6Z M12 2 9 11 15 13 12 22"], ["Galvatron", "Legendary", "M3 12H6L9 4 13 20 17 8 19 12H22"]];
 function auroraBadge(name) {
     const bot=auroraCrew.find(x=>x[0]===name);
     if(!bot) return "";
@@ -3561,7 +3561,7 @@ function auroraStart(earth) {
             return '<div class="au-row" aria-label="Scan '+(i+1)+'">'+r.map((id,j)=>'<span class="'+marks[j]+'">'+name(id)+'<small>'+({exact:"✓ Correct",move:"↔ Move",absent:"× Absent"})[marks[j]]+'</small></span>').join("")+'</div>';
         };
         panel.innerHTML='<div class="au-label">EARTH  /  '+(practice?'PRACTICE':'DAILY SIGNAL · '+new Date(day*86400000).toISOString().slice(0,10)+' UTC')+'</div>'+
-          '<h3>Aurora Five</h3><p>Three bots sent a distress call. Find them in order in five scans. Tap three different callsigns, then scan. You can play without owning them.</p>'+
+          '<h3>Daily Signal</h3><p>Three bots sent a distress call. Find them in order in five scans. Tap three different callsigns, then scan. You can play without owning them.</p>'+
           '<div class="au-grid">'+auroraCrew.map(([n,r],i)=>'<button class="au-pick" data-pick="'+i+'" aria-pressed="'+picks.includes(i)+'" '+(end||(!picks.includes(i)&&picks.length===3)?'disabled':'')+'>'+auroraBadge(n)+n+'<small>'+r+(owned.has(n)?' ✓':'')+'</small><b>'+(picks.includes(i)?picks.indexOf(i)+1:'')+'</b></button>').join("")+'</div>'+
           '<div aria-live="polite">'+rows.map(tile).join("")+
           (end?'<p><strong>'+(win?'Signal restored in '+rows.length+'/5!':'Signal lost.')+'</strong> '+answer.map(name).join(' → ')+'</p>':
@@ -4090,7 +4090,7 @@ def army_member_count(con, army_id):
     return row["amount"]
 
 
-AURORA_FIVE = ('Kitewire', 'Tideforge', 'Polarflare', 'Riftmantle', 'Echoquill')
+EARTH_FIVE = ('Snarl', 'Sludge', 'Rodimus Prime', 'Omega Supreme', 'Galvatron')
 
 def make_merchant_stock(rank):
 
@@ -4101,7 +4101,7 @@ def make_merchant_stock(rank):
     catalogue = [
         (rarity, name)
         for rarity, names in BOTS.items()
-        for name in names if name not in AURORA_FIVE
+        for name in names if name not in EARTH_FIVE
     ]
 
     attempts = 0
@@ -4110,7 +4110,7 @@ def make_merchant_stock(rank):
         attempts += 1
 
         rarity = weighted_choice(odds)
-        available = [n for n in BOTS.get(rarity, []) if n not in AURORA_FIVE]
+        available = [n for n in BOTS.get(rarity, []) if n not in EARTH_FIVE]
 
         if not available:
             continue
@@ -4167,7 +4167,7 @@ def replace_merchant_item(con, army_id, rank, transformer, stock):
     # Keep the other two items and the original 24-hour refresh timer.
     other_names = {item["transformer"] for item in stock}
     available = {
-        rarity: [name for name in names if name not in other_names and name not in AURORA_FIVE]
+        rarity: [name for name in names if name not in other_names and name not in EARTH_FIVE]
         for rarity, names in BOTS.items()
     }
     odds = {
@@ -7543,9 +7543,14 @@ def v2_settle_bosses():
 
 
 async def v2_boss_worker():
+    # Catch writes made by a retiring instance during the rolling deploy.
+    catch_up_at = time.monotonic()+90
     while True:
         try:
             await asyncio.to_thread(v2_settle_bosses)
+            if catch_up_at and time.monotonic()>=catch_up_at:
+                await asyncio.to_thread(v241_upgrade,"v241_earth_catch_up")
+                catch_up_at=None
         except Exception:
             logging.getLogger("uvicorn.error").exception("V2 boss worker failed")
         await asyncio.sleep(60)
@@ -7604,7 +7609,7 @@ def v2_before_disband(con, army_id):
 V22_CATALOGUE = tuple(n for group in BOTS.values() for n in group)
 V22_DECEPTICONS = (
     "Spyglass", "Spectro", "Skywarp", "Thundercracker", "Viewfinder",
-    "Shockwave", "Soundwave", "Blitzwing", "Megatron", "Starscream", "Sixshot"
+    "Shockwave", "Soundwave", "Blitzwing", "Megatron", "Starscream", "Sixshot", "Galvatron"
 )
 # Unicron is independent. Metroplex belongs to the Autobots.
 V22_AUTOBOTS = tuple(n for n in V22_CATALOGUE if n not in V22_DECEPTICONS and n != "Unicron")
@@ -7621,7 +7626,7 @@ V22_SETS = (
     ("earth", "Earth Completionist", 2500,
      tuple(n for r in BOTS for n in v2_world_pool(2, r))),
     ("ultimate", "Ultimate Collector", 5000, V22_CATALOGUE),
-    ("aurora5", "Aurora Five", 1000, AURORA_FIVE),
+    ("aurora5", "Earth Reinforcements", 1000, EARTH_FIVE),
 )
 
 
@@ -7650,6 +7655,65 @@ def v22_after_gain(con, pid):
     owned = get_collection(con, pid)
     state = v2_collection_checkpoint(con, pid, owned)
     return v22_award(con, pid, state["owned_names"])
+
+
+# Preserve the v2.4 save slots, including duplicate copies and pending exchanges.
+V241_NAMES = dict(zip(("Kitewire","Tideforge","Polarflare","Riftmantle","Echoquill"), EARTH_FIVE))
+
+def v241_payload(column, value):
+    def names(items):
+        return [V241_NAMES.get(n,n) for n in items]
+    def fighters(items):
+        return [{**b, "name": V241_NAMES.get(b["name"],b["name"])} for b in items]
+    if column == "combatants":
+        return fighters(value)
+    if column == "state":
+        changed = dict(value, team=names(value["team"]), bots=fighters(value["bots"]))
+        for old, new in V241_NAMES.items():
+            if changed.get("message","").startswith(old+" "):
+                changed["message"] = new + changed["message"][len(old):]
+        return changed
+    return names(value)
+
+def v241_convert(con):
+    for old, new in V241_NAMES.items():
+        con.execute("""
+            INSERT INTO collection (player_id, transformer, rarity, quantity)
+            SELECT player_id, %s, rarity, quantity FROM collection WHERE transformer=%s
+            ON CONFLICT (player_id, transformer) DO UPDATE
+            SET quantity=collection.quantity + excluded.quantity
+        """,(new,old))
+        con.execute("DELETE FROM collection WHERE transformer=%s",(old,))
+        for table, col in (("trade_listings","transformer"), ("trade_offers","transformer"),
+                           ("transformer_bounties","requested_transformer"),("transformer_bounties","selected_reward")):
+            con.execute(f"UPDATE {table} SET {col}=%s WHERE {col}=%s",(new,old))
+    # Only change bot fields, never a username matching an old bot name.
+    for table, keys, col in (
+        ("trade_offers","id","transformers"), ("transformer_bounties","id","rewards"),
+        ("army_raid_history","id","team"), ("army_raid_battles","player_id","state"),
+        ("v2_hangars","player_id","bots"), ("v2_boss_teams","battle_id player_id","team"),
+        ("v2_army_bosses","id","combatants")):
+        fields=keys.split()
+        filt=" OR ".join(f"CAST({col} AS TEXT) LIKE %s" for _ in V241_NAMES)
+        rows=con.execute(f"SELECT {','.join(fields)}, {col} FROM {table} WHERE {filt} FOR UPDATE",
+                         tuple('%'+n+'%' for n in V241_NAMES)).fetchall()
+        where=" AND ".join(f"{k}=%s" for k in fields)
+        for row in rows:
+            updated=v241_payload(col,row[col])
+            if updated != row[col]:
+                con.execute(f"UPDATE {table} SET {col}=%s WHERE {where}",
+                            (Jsonb(updated), *(row[k] for k in fields)))
+
+def v241_upgrade(key):
+    with db() as con:
+        if con.execute("""INSERT INTO app_migrations(migration_key) VALUES (%s)
+                          ON CONFLICT DO NOTHING RETURNING migration_key""",(key,)).fetchone():
+            con.execute("LOCK TABLE collection IN SHARE ROW EXCLUSIVE MODE")
+            v241_convert(con)
+
+@app.on_event("startup")
+def v241_upgrade_roster():
+    v241_upgrade("v241_earth_roster")
 
 
 @app.on_event("startup")
