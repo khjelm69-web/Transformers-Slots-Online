@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.2
+# TRANSFORMERS SLOTS ONLINE V2.3
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -67,7 +67,7 @@ BOTS = {
     ],
     "Legendary": [
         "Ratchet", "Ironhide", "Shockwave",
-        "Jazz", "Soundwave", "Blitzwing"
+        "Jazz", "Soundwave", "Blitzwing", "Mirage"
     ],
     "Mythic": [
         "Optimus Prime", "Megatron", "Bumblebee",
@@ -127,6 +127,7 @@ PROFILE_STATS = {
     "Ratchet": (55, 45, 90, 65, 60),
     "Ironhide": (90, 45, 65, 90, 85),
     "Shockwave": (75, 55, 100, 85, 95),
+    "Mirage": (60, 95, 90, 60, 70),
     "Jazz": (65, 90, 75, 65, 75),
     "Soundwave": (70, 65, 95, 85, 90),
     "Blitzwing": (80, 80, 80, 80, 100),
@@ -169,6 +170,7 @@ PROFILE_DESCRIPTIONS = {
     "Ratchet": "The Autobots' chief medic.",
     "Ironhide": "A tough and experienced Autobot warrior.",
     "Shockwave": "A logical Decepticon scientist.",
+    "Mirage": "A fast Autobot scout who relies on speed and intelligence.",
     "Jazz": "A stylish Autobot specialist known for adaptability.",
     "Soundwave": "A loyal Decepticon communications officer.",
     "Blitzwing": "An ambitious Decepticon triple changer with high strengths",
@@ -1990,7 +1992,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.2</span></h1>
+<h1>Transformers Slots <span class="version">v2.3</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2088,6 +2090,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
     <div class="card"><h3>UPDATE 2.1</h3><p>Cliffjumper joins Earth as a Common Transformer. The Worlds catalogue now shows collected artwork, undiscovered silhouettes and rarity colours.</p></div>
     <div class="card"><h3>UPDATE 2.0</h3><p>Cybertron and Earth, daily and weekly missions, personal Hangars, achievements and weekly shared Army Boss Battles.</p></div>
@@ -2266,7 +2269,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.2</footer>
+<footer>Transformers Slots Online • V2.3</footer>
 
 
 <script>
@@ -6261,10 +6264,76 @@ function armyRaidBalances(result) {
     if (available) available.textContent = armyNumber(result.army_treasury) + " Army Tokens";
 }
 
-function armyRaidDraw(state) {
+// Keep combat authoritative on the server. Animate only the canvas between snapshots.
+const raidFrameMs = 1000 / 15;
+let raidAnimation = null;
+
+function raidFrontTarget(buildings, bot) {
+    const lane = buildings.filter(b=>b.hp>0 && b.lane===bot.lane);
+    return lane.sort((a,b)=>a.x-b.x)[0] || buildings.find(b=>b.kind==="hq" && b.hp>0);
+}
+
+function raidDisplayState(state, seconds, previous) {
+    const bots=state.bots.map(bot=>{
+        if (!bot.deployed || bot.hp<=0) return bot;
+        const target=raidFrontTarget(state.buildings,bot);
+        if (!target) return bot;
+        const dx=target.x-bot.x, dy=target.y-bot.y, d=Math.hypot(dx,dy);
+        const move=d ? Math.min(Math.max(0,d-bot.range),bot.speed*seconds)/d : 0;
+        const old=previous?.find(b=>b.id===bot.id && b.deployed && b.hp>0);
+        const blend=old ? Math.max(0,1-seconds/0.2) : 0;
+        const x=bot.x+dx*move, y=bot.y+dy*move;
+        return {...bot,x:old?x+(old.x-bot.x)*blend*(1-move):x,y:old?y+(old.y-bot.y)*blend*(1-move):y};
+    });
+    return {...state,bots};
+}
+
+function raidAnimate(result) {
+    const {state,battle_id}=result;
+    if (!state || state.status!=="running") {
+        if (raidAnimation) cancelAnimationFrame(raidAnimation.frame);
+        raidAnimation=null;
+        if (state) armyRaidDraw(state);
+        return;
+    }
+    const now=performance.now();
+    if (raidAnimation?.id===battle_id) {
+        if (raidAnimation.state!==state) {
+            Object.assign(raidAnimation,{state,received:now,previous:raidAnimation.display});
+        }
+        return;
+    }
+    if (raidAnimation) cancelAnimationFrame(raidAnimation.frame);
+    const a=raidAnimation={id:battle_id,state,received:now,next:now,display:state.bots};
+    function paint(t) {
+        if (raidAnimation!==a) return;
+        if (!armyRaidVisible() || armyBattleOwner!==currentUsername) {
+            raidAnimation=null;
+            return;
+        }
+        if (t>=a.next-0.5) {
+            // Skip missed frames on slower devices. Freeze movement on stale data.
+            a.next+=Math.max(1,Math.floor((t-a.next+0.5)/raidFrameMs)+1)*raidFrameMs;
+            const display=raidDisplayState(a.state,Math.min(1,Math.max(0,t-a.received)/1000),a.previous);
+            a.display=display.bots;
+            armyRaidDraw(display,t);
+        }
+        a.frame=requestAnimationFrame(paint);
+    }
+    paint(now);
+}
+
+function armyRaidDraw(state, time=0) {
     const canvas = document.getElementById("army-raid-canvas");
     if (!canvas) return;
     const c = canvas.getContext("2d");
+    const scale=Math.min(2,window.devicePixelRatio || 1);
+    if (canvas.width!==Math.round(720*scale)) {
+        canvas.width=Math.round(720*scale);
+        canvas.height=Math.round(420*scale);
+    }
+    c.setTransform(canvas.width/720,0,0,canvas.height/420,0,0);
+    c.lineWidth=1;
     c.clearRect(0, 0, 720, 420);
     c.fillStyle = "#101f2a"; c.fillRect(0, 0, 720, 420);
     for (let i=0; i<3; i++) {
@@ -6304,18 +6373,20 @@ function armyRaidDraw(state) {
     }
     const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
     const line=(a,b,color)=>{
-        c.strokeStyle=color; c.lineWidth=1.5;
+        const phase=(time%400)/400;
+        c.fillStyle=color;
+        c.beginPath(); c.arc(a.x+(b.x-a.x)*phase,a.y+(b.y-a.y)*phase,3,0,Math.PI*2); c.fill();
+        c.strokeStyle=color+"85"; c.lineWidth=1.5;
         c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
     };
     if(state.status==="running") {
         for(const bot of state.bots.filter(b=>b.deployed&&b.hp>0)) {
-            const targets=state.buildings.filter(b=>b.hp>0&&b.lane===bot.lane).sort((a,b)=>a.x-b.x);
-            const target=targets[0]||state.buildings.find(b=>b.kind==="hq"&&b.hp>0);
-            if(target&&distance(bot,target)<=bot.range+0.01) line(bot,target,"#63caf5");
+            const target=raidFrontTarget(state.buildings,bot);
+            if(target&&distance(bot,target)<=bot.range+0.01) line({...bot,y:bot.y+(bot.id%3-1)*13},target,"#63caf5");
         }
         for(const turret of state.buildings.filter(b=>b.kind==="turret"&&b.hp>0)) {
             const targets=state.bots.filter(b=>b.deployed&&b.hp>0&&distance(b,turret)<=turret.range).sort((a,b)=>distance(a,turret)-distance(b,turret));
-            if(targets[0]) line(turret,targets[0],"#f6a16c");
+            if(targets[0]) line(turret,{...targets[0],y:targets[0].y+(targets[0].id%3-1)*13},"#f6a16c");
         }
     }
     for (const bot of state.bots) {
@@ -6335,6 +6406,7 @@ function armyRaidDraw(state) {
 }
 
 function armyRaidRender(result) {
+    if (!result?.state) raidAnimate({});
     const field = document.getElementById("army-raid-field");
     if (!field) return;
     const state = result?.state;
@@ -6358,7 +6430,7 @@ function armyRaidRender(result) {
     document.getElementById("raid-battle-clock").textContent = running
       ? Math.ceil(result.remaining) + "s remaining" : state.status.toUpperCase();
     document.getElementById("raid-battle-message").textContent = state.message;
-    armyRaidDraw(state);
+    raidAnimate(result);
     const selected=state.bots.find(b => b.id===armyBattleSelected && !b.deployed);
     if (!selected) armyBattleSelected=state.bots.find(b=>!b.deployed)?.id ?? null;
     const activeBot=state.bots.find(b=>b.id===armyBattleSelected && !b.deployed);
