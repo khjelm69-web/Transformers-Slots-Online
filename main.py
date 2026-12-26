@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.4
+# TRANSFORMERS SLOTS ONLINE V2.5
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -2024,7 +2024,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.4</span></h1>
+<h1>Transformers Slots <span class="version">v2.5</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2122,6 +2122,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
     <div class="card"><h3>UPDATE 2.4 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron have arrived on Earth! Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
     <div class="card"><h3>UPDATE 2.2</h3><p>The Collector's Update adds ten Collection Sets with automatic one-time Energon rewards, collection statistics and permanent initials artwork.</p></div>
@@ -2302,7 +2303,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.4</footer>
+<footer>Transformers Slots Online • V2.5</footer>
 
 
 <script>
@@ -3880,7 +3881,7 @@ ARMY_RAID_SLOT_COSTS = {
     2: 100,
     3: 300,
     4: 750,
-    5: 1000
+    5: 1000, 6: 1500, 7: 2250, 8: 3000
 }
 
 ARMY_RAID_REWARDS = {
@@ -3893,7 +3894,7 @@ ARMY_RAID_REWARDS = {
     7: 250,
     8: 300,
     9: 400,
-    10: 500
+    10: 500, 11: 600, 12: 700, 13: 800, 14: 900, 15: 1000
 }
 
 
@@ -4015,6 +4016,9 @@ def create_army_tables(con):
 def startup_army_database():
     with db() as con:
         create_army_tables(con)
+        con.execute("""ALTER TABLE players
+            ADD COLUMN IF NOT EXISTS matrix_cores INTEGER NOT NULL DEFAULT 0 CHECK (matrix_cores >= 0),
+            ADD COLUMN IF NOT EXISTS core_version BIGINT NOT NULL DEFAULT 0""")
 
         # Shorten previously saved cooldowns to the new maximum.
         # Never extend an existing or expired cooldown.
@@ -4212,7 +4216,7 @@ def army_me(player=Depends(current_player)):
         member = army_member(con, player["id"], lock=True)
 
         token_row = con.execute("""
-            SELECT army_tokens, army_leave_until
+            SELECT army_tokens, army_leave_until, matrix_cores, core_version
             FROM players
             WHERE id = %s
         """, (player["id"],)).fetchone()
@@ -4231,6 +4235,7 @@ def army_me(player=Depends(current_player)):
             }
 
         stock = refresh_army_merchant(con, member)
+        raid_roster = get_collection(con, player["id"])
 
         members = con.execute("""
             SELECT p.username, m.player_id, m.role, m.joined_at
@@ -4266,6 +4271,8 @@ def army_me(player=Depends(current_player)):
             "capacity": member["capacity"],
             "member_count": len(members),
             "raid_slots": member["raid_slots"],
+            "next_slot_cost": ARMY_RAID_SLOT_COSTS.get(member["raid_slots"]+1),
+            "roster": raid_roster,
             "generator_level": member["generator_level"],
             "generator_bonus": (
                 member["generator_level"]
@@ -4275,6 +4282,7 @@ def army_me(player=Depends(current_player)):
             "members": members,
             "proposals": proposals
         },
+        "matrix_cores": token_row["matrix_cores"], "core_version": token_row["core_version"],
         "army_tokens": token_row["army_tokens"]
     }
 
@@ -4329,8 +4337,8 @@ class ArmyMerchantBuyRequest(BaseModel):
 
 
 class ArmyRaidRequest(BaseModel):
-    level: int = Field(ge=1, le=10)
-    team: list[str] = Field(min_length=1, max_length=5)
+    level: int = Field(ge=1, le=15)
+    team: list[str] = Field(min_length=1, max_length=8)
 
 
 class ArmyRaidActionRequest(BaseModel):
@@ -4890,7 +4898,7 @@ def upgrade_army(
 
         elif upgrade == "raid_slots":
 
-            if member["raid_slots"] >= 5:
+            if member["raid_slots"] >= 8:
                 raise HTTPException(400, "Your army has reached the raid slot limit.")
 
             new_slots = member["raid_slots"] + 1
@@ -5215,7 +5223,45 @@ def buy_army_merchant_item(
 # ============================================================
 
 # Real-time raid simulation. All combat and rewards are server-authoritative.
-RAID_LANES = (70, 210, 350)
+class CoreExchange(BaseModel):
+    reward: str
+    version: int = Field(ge=0, le=9223372036854775807, strict=True)
+
+
+@app.post("/api/v1/armies/cores/exchange")
+def exchange_cores(data: CoreExchange, player=Depends(current_player)):
+    if data.reward not in ("tokens", "energon"):
+        raise HTTPException(400, "Choose personal Army Tokens or Energon.")
+    # A stale or replayed click cannot consume a second set, even with 6+ cores.
+    with db() as con:
+        result = con.execute("""
+            UPDATE players SET matrix_cores=matrix_cores-3, core_version=core_version+1,
+                army_tokens=army_tokens+%s, energon=energon+%s
+            WHERE id=%s AND matrix_cores>=3 AND core_version=%s
+            RETURNING matrix_cores, core_version, army_tokens, energon
+        """, (2500 if data.reward=="tokens" else 0, 2500 if data.reward=="energon" else 0,
+              player["id"],data.version)).fetchone()
+        if not result:
+            raise HTTPException(409,"Three cores required or balance changed. Refresh your Army.")
+        return result
+
+
+RAID_LANES = (70, 210, 350, 490, 630)
+
+
+def raid_guards(level):
+    count = min(5, 1 + (level-1)//2)
+    pool = ("Spyglass","Spectro","Skywarp","Thundercracker","Viewfinder")
+    elite = ("Shockwave","Soundwave","Blitzwing","Galvatron","Jazz")
+    guards = []
+    for i,lane in enumerate((2,0,4,1,3)[:count]):
+        name = (elite if i < max(0, level-7) else pool)[(level+i)%5]
+        strength,speed,intel,armour,power = PROFILE_STATS[name]
+        hp = 30 + level*13 + armour//2 + max(0,level-10)*22
+        guards.append(dict(id=f"guard-{lane}",kind="guard",name=name,rarity=rarity_of(name),
+            hp=hp,max_hp=hp,lane=lane,x=208,y=RAID_LANES[lane],speed=15+speed/5,
+            damage=3+power/16+level*1.65+max(0,level-10)*2,range=66+intel/5))
+    return guards
 RAID_DURATION = 90
 RAID_TICK = 0.2
 
@@ -5246,10 +5292,11 @@ def new_raid_battle(level, team):
              "x": 440, "y": y, "hp": turret_health, "max_hp": turret_health,
              "damage": 6 + level * (2.5 + 0.4 * lane), "range": 165 + level * 2}
         ])
-    hq_health = 170 + level * 65
+    buildings.extend(raid_guards(level))
+    hq_health = 170 + level * 65 + max(0,level-10)*80
     buildings.append({"id": "hq", "kind": "hq", "lane": None,
-                      "x": 630, "y": 210, "hp": hq_health, "max_hp": hq_health})
-    return {"level": level, "team": team, "bots": bots, "buildings": buildings,
+                      "x": 630, "y": 350, "hp": hq_health, "max_hp": hq_health})
+    return {"lanes": list(RAID_LANES), "level": level, "team": team, "bots": bots, "buildings": buildings,
             "elapsed": 0.0, "last_tick": time.time(), "status": "running",
             "recorded": False, "reward": 0, "message": "Deploy your team to a lane."}
 
@@ -5265,6 +5312,12 @@ def raid_target(state, bot):
     if targets:
         return min(targets, key=lambda b: b["x"])
     return next((b for b in state["buildings"] if b["kind"] == "hq" and b["hp"] > 0), None)
+
+
+def raid_aim(bot, target, state):
+    if "lanes" in state and target["kind"]=="hq":
+        return dict(target,y=bot["y"])
+    return target
 
 
 def raid_check_end(state):
@@ -5295,21 +5348,30 @@ def advance_raid_battle(state, now):
             target = raid_target(state, bot)
             if not target:
                 continue
-            distance = raid_distance(bot, target)
+            aim = raid_aim(bot,target,state)
+            distance = raid_distance(bot, aim)
             if distance > bot["range"] + 0.000001:
                 step = min(bot["speed"] * dt, distance - bot["range"])
                 bot["x"] += (target["x"] - bot["x"]) / distance * step
-                bot["y"] += (target["y"] - bot["y"]) / distance * step
+                bot["y"] += (aim["y"] - bot["y"]) / distance * step
             else:
                 target["hp"] = max(0, target["hp"] - bot["damage"] * dt)
         for building in state["buildings"]:
-            if building["kind"] != "turret" or building["hp"] <= 0:
+            if building["kind"]=="hq" and state["level"]>10 and building["hp"]>0:
+                for unit in state["bots"]:
+                    if unit["deployed"] and unit["hp"]>0 and unit["x"]>=490:
+                        unit["hp"]=max(0,unit["hp"]-(10+5*(state["level"]-10))*dt)
+            if building["kind"] not in ("turret","guard") or building["hp"] <= 0:
                 continue
             targets = [b for b in state["bots"] if b["deployed"] and b["hp"] > 0
-                       and raid_distance(building, b) <= building["range"]]
+                       and ("lanes" not in state or building["lane"] == b["lane"])]
             if targets:
                 target = min(targets, key=lambda b: raid_distance(building, b))
-                target["hp"] = max(0, target["hp"] - building["damage"] * dt)
+                gap = raid_distance(building,target) - building["range"]
+                if gap <= 0.000001:
+                    target["hp"] = max(0, target["hp"] - building["damage"] * dt)
+                elif building["kind"]=="guard":
+                    building["x"] -= min(gap,building["speed"]*dt)
         raid_check_end(state)
 
 
@@ -5324,15 +5386,16 @@ def raid_battle_action(state, action, bot_index=None, lane=None):
         raise HTTPException(400, "Choose a valid Transformer.")
     bot = state["bots"][bot_index]
     if action == "deploy":
-        if bot["deployed"] or lane is None or not 0 <= lane < len(RAID_LANES):
+        lanes = state.get("lanes", RAID_LANES[:3])
+        if bot["deployed"] or lane is None or not 0 <= lane < len(lanes):
             raise HTTPException(400, "Choose an undeployed Transformer and a valid lane.")
-        bot.update(deployed=True, lane=lane, x=40, y=RAID_LANES[lane])
+        bot.update(deployed=True, lane=lane, x=40, y=lanes[lane])
         state["message"] = f"{bot['name']} deployed."
     elif action == "ability":
         if not bot["deployed"] or bot["hp"] <= 0 or bot["ability_used"]:
             raise HTTPException(400, "That ability is not available.")
         target = raid_target(state, bot)
-        if not target or raid_distance(bot, target) > bot["range"] + 40:
+        if not target or raid_distance(bot, raid_aim(bot,target,state)) > bot["range"] + 40:
             raise HTTPException(400, "Move closer to a target before using the ability.")
         target["hp"] = max(0, target["hp"] - bot["ability_power"])
         bot["hp"] = min(bot["max_hp"], bot["hp"] + bot["max_hp"] * 0.20)
@@ -5348,9 +5411,11 @@ def persist_raid_battle(con, row, state, player_id, army_id):
         reward = ARMY_RAID_REWARDS[state["level"]] if won else 0
         personal = reward // 2
         treasury = reward - personal
+        state["core_drop"] = int(won and 11 <= state["level"] <= 15 and secrets.randbelow(100) < 5)
         if won:
-            con.execute("UPDATE players SET army_tokens = army_tokens + %s WHERE id = %s",
-                        (personal, player_id))
+            con.execute("""UPDATE players SET army_tokens=army_tokens+%s,
+                        matrix_cores=matrix_cores+%s, core_version=core_version+%s WHERE id=%s""",
+                        (personal,state["core_drop"],state["core_drop"],player_id))
             con.execute("UPDATE armies SET treasury = treasury + %s WHERE id = %s",
                         (treasury, army_id))
         if won:
@@ -5365,11 +5430,12 @@ def persist_raid_battle(con, row, state, player_id, army_id):
     con.execute("UPDATE army_raid_battles SET state = %s WHERE player_id = %s AND battle_id = %s",
                 (Jsonb(state), player_id, row["battle_id"]))
     balances = con.execute("""
-        SELECT p.army_tokens, a.treasury FROM players p CROSS JOIN armies a
+        SELECT p.army_tokens,p.matrix_cores,p.core_version, a.treasury FROM players p CROSS JOIN armies a
         WHERE p.id = %s AND a.id = %s
     """, (player_id, army_id)).fetchone()
     return {"battle_id": row["battle_id"], "state": state,
             "remaining": max(0, RAID_DURATION - state["elapsed"]),
+            "matrix_cores": balances["matrix_cores"], "core_version": balances["core_version"],
             "personal_balance": balances["army_tokens"], "army_treasury": balances["treasury"]}
 
 
@@ -5398,7 +5464,7 @@ def attempt_army_raid(data: ArmyRaidRequest, player=Depends(current_player)):
             if name not in PROFILE_STATS or not rarity_of(name):
                 raise HTTPException(400, f"Unknown Transformer: {name}")
             selected_counts[name] = selected_counts.get(name, 0) + 1
-        for name, quantity in selected_counts.items():
+        for name, quantity in sorted(selected_counts.items()):
             owned = con.execute("""
                 SELECT quantity FROM collection
                 WHERE player_id = %s AND transformer = %s FOR UPDATE
@@ -5990,7 +6056,7 @@ function renderArmyDashboard() {
           <p class="army-muted">Upgrade your Army's capacity, raid slots, generator and rank.</p>
           <div class="army-actions">
             <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('capacity')">Upgrade Capacity</button>
-            <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('raid_slots')">Upgrade Raid Slots</button>
+            <button class="army-btn" ${canSpend ? "" : "disabled"} ${slots>=8?"disabled":""} onclick="armyUpgrade('raid_slots')" >Raid slots ${slots}/8 · ${army.next_slot_cost?armyNumber(army.next_slot_cost)+" Treasury Tokens":"Max"}</button>
             <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('generator')">Upgrade Generator</button>
             <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('rank')">Upgrade Rank</button>
           </div>
@@ -6001,14 +6067,26 @@ function renderArmyDashboard() {
       <div id="army-panel-raids" class="army-panel">
         <div class="army-card">
           <h3>Army Raids</h3>
+          <div style="background:linear-gradient(120deg,#103846,#132038);border:1px solid #367387;border-radius:12px;padding:14px">
+            <strong style="color:#73f7db;font-size:19px">◆ Matrix Cores · <span id="core-total"></span></strong>
+            <p>Each level 11–15 victory has a 5% chance to drop one core. Spend 3 for one personal reward.</p>
+            <div class="army-actions">
+              <button class="army-btn" id="core-tokens" disabled onclick="redeemCores('tokens')">2,500 Army Tokens</button>
+              <button class="army-btn" id="core-energon" disabled onclick="redeemCores('energon')">2,500 Energon</button>
+            </div>
+            <div id="core-note" role="status"></div>
+          </div>
+          <p>Each bot stays in its lane. All lanes lead to the same HQ. On levels 11–15 the HQ fires back at every bot in reach.</p>
+
           <p class="army-muted">Choose a level and any owned Transformers within your team-slot limit. Deploy them to a lane, clear the defences and destroy the HQ before time runs out.</p>
-          <label class="army-label">Raid level (1–10)</label>
+          <label class="army-label">Raid level (1–15)</label>
           <select class="army-select" id="army-raid-level" onchange="rememberArmyRaidSelection()">
-            ${Array.from({length:10},(_,i)=>`<option value="${i+1}">Level ${i+1}</option>`).join("")}
+            ${Array.from({length:15},(_,i)=>`<option value="${i+1}">Level ${i+1}${i>=10?" · Matrix Core chance":""}</option>`).join("")}
           </select>
-          <label class="army-label">Team Transformers</label>
-          <input class="army-input" id="army-raid-team" oninput="rememberArmyRaidSelection()"
-                 placeholder="Enter names separated by commas">
+          <label class="army-label" id="raid-count"></label>
+          <select class="army-select" id="raid-pick" onchange="raidPick(this)"></select>
+          <div class="army-actions" id="raid-chips"></div>
+          <input type="hidden" id="army-raid-team">
           <button class="army-btn primary" id="army-raid-start" onclick="armyRaid()">Start Raid</button>
           <div id="army-raid-field"></div>
         </div>
@@ -6073,6 +6151,8 @@ function renderArmyDashboard() {
     `;
 
     restoreArmyRaidSelection();
+    raidChoices();
+    showCores(data);
     armyTab(armyCurrentTab);
 }
 
@@ -6338,6 +6418,58 @@ async function armyBuyMerchant(transformer, payment) {
     }
 }
 
+function raidChoices(){
+    const field=document.getElementById("army-raid-team"), army=armyData.army;
+    const names=field.value.split(",").map(x=>x.trim()).filter(Boolean);
+    const roster=army.roster||[], slots=army.raid_slots;
+    const valid=[];
+    for(const n of names)if(valid.length<slots&&valid.filter(v=>v===n).length<(roster.find(v=>v.transformer===n)?.quantity||0))valid.push(n);
+    field.value=valid.join(",");
+    document.getElementById("raid-count").textContent="Raid team · "+valid.length+" / "+slots+" slots";
+    const picker=document.getElementById("raid-pick");
+    picker.disabled=valid.length>=slots;
+    picker.innerHTML='<option value="">'+(picker.disabled?"Team full":"Add an owned Transformer")+'</option>'+roster.map(b=>{
+        const left=b.quantity-valid.filter(n=>n===b.transformer).length;
+        return '<option '+(left<=0?'disabled':'')+' value="'+armyEscape(b.transformer)+'">'+armyEscape(b.transformer)+' · '+armyEscape(b.rarity)+' × '+left+'</option>';
+    }).join("");
+    document.getElementById("raid-chips").innerHTML=valid.map((n,i)=>'<button class="army-btn" onclick="raidRemove('+i+')">'+armyEscape(n)+' ×</button>').join("");
+    rememberArmyRaidSelection();
+}
+function raidPick(p){
+    if(!p.value)return;
+    const f=document.getElementById("army-raid-team");
+    f.value+=(f.value?",":"")+p.value;raidChoices();
+}
+function raidRemove(i){
+    const f=document.getElementById("army-raid-team"),team=f.value.split(",");
+    team.splice(i,1);f.value=team.join(",");raidChoices();
+}
+let coreBusy=false;
+function showCores(data){
+    if(!armyData || data.core_version<armyData.core_version)return;
+    armyData.matrix_cores=data.matrix_cores;armyData.core_version=data.core_version;
+    const total=document.getElementById("core-total");
+    if(!total)return;
+    total.textContent=data.matrix_cores;
+    for(const n of ["tokens","energon"])document.getElementById("core-"+n).disabled=coreBusy||data.matrix_cores<3;
+}
+async function redeemCores(reward){
+    const user=currentUsername,version=armyData.core_version, note=document.getElementById("core-note");
+    const label=reward==="tokens"?"personal Army Tokens":"Energon";
+    if(coreBusy||armyData.matrix_cores<3||!confirm("Exchange 3 Matrix Cores for 2,500 "+label+"?"))return;
+    coreBusy=true;showCores(armyData);
+    try{
+        const d=await armyRequest("/api/v1/armies/cores/exchange","POST",{reward,version});
+        if(currentUsername!==user||!armyData?.army)return;
+        if(d.core_version>=armyData.core_version){
+            showCores(d);armyData.army_tokens=d.army_tokens;
+            document.getElementById("army-personal-total").textContent=armyNumber(d.army_tokens);
+        }
+        updateEnergon(d.energon);note.textContent="Received 2,500 "+label+".";
+    }catch(e){note.textContent=e.message||"Refresh to check your balance.";}
+    finally{coreBusy=false;if(armyData?.army)showCores(armyData);}
+}
+
 let armyBattle = null;
 let armyBattleBusy = false;
 let armyBattleTimer = null;
@@ -6366,6 +6498,8 @@ function armyRaidSchedule() {
 
 function armyRaidBalances(result) {
     if (!armyData?.army) return;
+    if (result.core_version < armyData.core_version) return;
+    showCores(result);
     armyData.army_tokens = result.personal_balance;
     armyData.army.treasury = result.army_treasury;
     const personal = document.getElementById("army-personal-total");
@@ -6377,7 +6511,7 @@ function armyRaidBalances(result) {
 }
 
 // Keep combat authoritative on the server. Animate only the canvas between snapshots.
-const raidFrameMs = 1000 / 15;
+const raidFrameMs = 1000 / 30;
 let raidAnimation = null;
 
 function raidFrontTarget(buildings, bot) {
@@ -6388,7 +6522,8 @@ function raidFrontTarget(buildings, bot) {
 function raidDisplayState(state, seconds, previous) {
     const bots=state.bots.map(bot=>{
         if (!bot.deployed || bot.hp<=0) return bot;
-        const target=raidFrontTarget(state.buildings,bot);
+        let target=raidFrontTarget(state.buildings,bot);
+        if(state.lanes && target?.kind==="hq")target={...target,y:bot.y};
         if (!target) return bot;
         const dx=target.x-bot.x, dy=target.y-bot.y, d=Math.hypot(dx,dy);
         const move=d ? Math.min(Math.max(0,d-bot.range),bot.speed*seconds)/d : 0;
@@ -6397,7 +6532,13 @@ function raidDisplayState(state, seconds, previous) {
         const x=bot.x+dx*move, y=bot.y+dy*move;
         return {...bot,x:old?x+(old.x-bot.x)*blend*(1-move):x,y:old?y+(old.y-bot.y)*blend*(1-move):y};
     });
-    return {...state,bots};
+    const buildings=state.buildings.map(b=>{
+        if(b.kind!=="guard"||b.hp<=0)return b;
+        const front=bots.filter(u=>u.deployed&&u.hp>0&&u.lane===b.lane).sort((u,v)=>v.x-u.x)[0];
+        if(!front)return b;
+        return {...b,x:b.x-Math.min(b.speed*seconds,Math.max(0,b.x-front.x-b.range))};
+    });
+    return {...state,bots,buildings};
 }
 
 function raidAnimate(result) {
@@ -6440,16 +6581,17 @@ function armyRaidDraw(state, time=0) {
     if (!canvas) return;
     const c = canvas.getContext("2d");
     const scale=Math.min(2,window.devicePixelRatio || 1);
-    if (canvas.width!==Math.round(720*scale)) {
+    const lanes=state.lanes||[70,210,350], height=lanes.length*140;
+    if (canvas.width!==Math.round(720*scale)||canvas.height!==Math.round(height*scale)) {
         canvas.width=Math.round(720*scale);
-        canvas.height=Math.round(420*scale);
+        canvas.height=Math.round(height*scale);
     }
-    c.setTransform(canvas.width/720,0,0,canvas.height/420,0,0);
+    c.setTransform(canvas.width/720,0,0,canvas.height/height,0,0);
     c.lineWidth=1;
-    c.clearRect(0, 0, 720, 420);
-    c.fillStyle = "#101f2a"; c.fillRect(0, 0, 720, 420);
-    for (let i=0; i<3; i++) {
-        const y = 70 + i*140;
+    c.clearRect(0,0,720,height);
+    c.fillStyle="#101f2a"; c.fillRect(0,0,720,height);
+    for (let i=0;i<lanes.length;i++) {
+        const y=lanes[i];
         c.fillStyle = i%2 ? "#172f3a" : "#142832";
         c.fillRect(0, y-56, 720, 112);
         c.strokeStyle = "#416473"; c.setLineDash([5,8]);
@@ -6457,7 +6599,7 @@ function armyRaidDraw(state, time=0) {
         c.fillStyle = "#1d5261"; c.fillRect(7,y-38,60,76);
         c.strokeStyle = "#5cc5d7"; c.strokeRect(7,y-38,60,76);
         c.fillStyle = "#bcebf1"; c.font = "12px Arial";
-        c.textAlign = "center"; c.fillText(["UPPER","CENTRE","LOWER"][i],37,y+4);
+        c.textAlign = "center"; c.fillText(state.lanes?"L"+(i+1):["UPPER","CENTRE","LOWER"][i],37,y+4);
     }
     c.textAlign = "center";
     const health = (x,y,w,h,hp,max,color) => {
@@ -6466,6 +6608,27 @@ function armyRaidDraw(state, time=0) {
     };
     for (const b of state.buildings) {
         const alive=b.hp>0;
+        if(b.kind==="guard"){
+            if(!alive) continue;
+            c.fillStyle="#ad384b"; c.strokeStyle=b.rarity==="Legendary"?"#ffd166":"#ffa291";
+            c.lineWidth=2; c.fillRect(b.x-15,b.y-14,30,28);c.strokeRect(b.x-15,b.y-14,30,28);
+            c.fillStyle="#ffeacf";c.fillRect(b.x-13,b.y-6,20,5);
+            c.fillRect(b.x-25,b.y+4,14,6);
+            c.fillStyle=c.strokeStyle; c.font="bold 14px Arial";c.fillText(b.name,b.x,b.y-26);
+            health(b.x-24,b.y+20,48,5,b.hp,b.max_hp,"#ff667c");
+            continue;
+        }
+        if(state.lanes&&b.kind==="hq"){
+            c.fillStyle="#44292f";c.fillRect(617,14,26,height-28);
+            for(const y of lanes){
+                c.fillStyle="#945c35";c.fillRect(606,y-23,48,46);
+                c.fillStyle="#ffe6aa";c.font="bold 15px Arial";c.fillText("HQ",630,y+4);
+            }
+            health(675,14,12,height-28,0,1,"#000");
+            const h=(height-28)*b.hp/b.max_hp;
+            c.fillStyle="#ffb764";c.fillRect(675,height-14-h,12,h);
+            continue;
+        }
         let size=b.kind==="hq"?76:b.kind==="wall"?35:46;
         c.fillStyle=alive?(b.kind==="hq"?"#825c39":b.kind==="wall"?"#7f929a":"#a75a47"):"#2a3435";
         c.fillRect(b.x-size/2,b.y-size/2,size,size);
@@ -6491,25 +6654,38 @@ function armyRaidDraw(state, time=0) {
         c.strokeStyle=color+"85"; c.lineWidth=1.5;
         c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
     };
+    // Spread overlapping units within the lane without changing combat coordinates.
+    const point=bot=>{
+        const pack=state.bots.filter(b=>b.deployed&&b.hp>0&&b.lane===bot.lane&&Math.abs(b.x-bot.x)<35);
+        if(!bot.hp||pack.length<=1)return bot;
+        const i=pack.indexOf(bot), rows=Math.min(3,pack.length);
+        return {x:Math.max(20,bot.x-Math.floor(i/3)*40),y:bot.y+(i%rows-(rows-1)/2)*39};
+    };
     if(state.status==="running") {
         for(const bot of state.bots.filter(b=>b.deployed&&b.hp>0)) {
-            const target=raidFrontTarget(state.buildings,bot);
-            if(target&&distance(bot,target)<=bot.range+0.01) line({...bot,y:bot.y+(bot.id%3-1)*13},target,"#63caf5");
+            let target=raidFrontTarget(state.buildings,bot);
+            if(state.lanes&&target?.kind==="hq"){
+                target={...target,y:bot.y};
+                if(state.level>10&&bot.x>=490) line(target,point(bot),"#ff577d");
+            }
+            if(target&&distance(bot,target)<=bot.range+0.01) line(point(bot),target,"#63caf5");
         }
-        for(const turret of state.buildings.filter(b=>b.kind==="turret"&&b.hp>0)) {
-            const targets=state.bots.filter(b=>b.deployed&&b.hp>0&&distance(b,turret)<=turret.range).sort((a,b)=>distance(a,turret)-distance(b,turret));
-            if(targets[0]) line(turret,{...targets[0],y:targets[0].y+(targets[0].id%3-1)*13},"#f6a16c");
+        for(const turret of state.buildings.filter(b=>(b.kind==="turret"||b.kind==="guard")&&b.hp>0)) {
+            const targets=state.bots.filter(b=>b.deployed&&b.hp>0&&(!state.lanes||b.lane===turret.lane)&&distance(b,turret)<=turret.range+0.01).sort((a,b)=>distance(a,turret)-distance(b,turret));
+            if(targets[0]) line(turret,point(targets[0]),"#f6a16c");
         }
     }
     for (const bot of state.bots) {
         if (!bot.deployed) continue;
         const alive=bot.hp>0;
-        const x=bot.x, y=bot.y + (bot.id%3-1)*13;
+        const {x,y}=point(bot);
         c.fillStyle=alive?"#3985ab":"#35444d"; c.strokeStyle=alive?"#a0e1eb":"#73818b";
         c.fillRect(x-12,y-12,24,24); c.strokeRect(x-12,y-12,24,24);
         c.fillRect(x-18,y-5,6,13);c.fillRect(x+12,y-5,6,13);
         c.fillStyle=alive?"#cff6ff":"#8797a0";c.font="bold 11px Arial";
-        c.fillText(bot.name,x,y-18);
+        if(state.bots.some(b=>b!==bot&&b.deployed&&b.lane===bot.lane&&Math.abs(b.x-bot.x)<45)){
+            c.fillText(String(bot.id+1),x,y+4);
+        }else c.fillText(bot.name,x,y-18);
         health(x-17,y+16,34,5,bot.hp,bot.max_hp,"#77e9aa");
         if (alive && !bot.ability_used) {
             c.fillStyle="#f9cc68";c.fillRect(x+9,y-12,5,5);
@@ -6538,7 +6714,8 @@ function armyRaidRender(result) {
             <div id="raid-battle-end"></div>
           </div>`;
     }
-    document.getElementById("raid-battle-title").textContent = "Raid Level " + state.level;
+    const hq=state.buildings.find(b=>b.kind==="hq");
+    document.getElementById("raid-battle-title").textContent = "Level " + state.level+" · HQ "+Math.ceil(hq.hp)+" / "+hq.max_hp;
     document.getElementById("raid-battle-clock").textContent = running
       ? Math.ceil(result.remaining) + "s remaining" : state.status.toUpperCase();
     document.getElementById("raid-battle-message").textContent = state.message;
@@ -6546,15 +6723,19 @@ function armyRaidRender(result) {
     const selected=state.bots.find(b => b.id===armyBattleSelected && !b.deployed);
     if (!selected) armyBattleSelected=state.bots.find(b=>!b.deployed)?.id ?? null;
     const activeBot=state.bots.find(b=>b.id===armyBattleSelected && !b.deployed);
-    document.getElementById("raid-deploy-controls").innerHTML = running && activeBot ? `
+    const controls=document.getElementById("raid-deploy-controls");
+    const controlMarkup=running && activeBot ? `
       <p class="army-muted">Deploy ${armyEscape(activeBot.name)}: tap a marked lane on the field or use a button.</p>
       <div class="army-actions">
-        ${["Upper","Centre","Lower"].map((name,i)=>`<button class="army-btn primary" onclick="armyRaidDeploy(${i})">Deploy ${name}</button>`).join("")}
+        ${(state.lanes?state.lanes.map((_,i)=>"L"+(i+1)):["Upper","Centre","Lower"]).map((name,i)=>`<button class="army-btn primary" onclick="armyRaidDeploy(${i})">Deploy ${name}</button>`).join("")}
       </div>` : "";
+    if(controls.dataset.markup!==controlMarkup){
+        controls.innerHTML=controlMarkup;controls.dataset.markup=controlMarkup;
+    }
     document.getElementById("raid-battle-bots").innerHTML=state.bots.map(bot=>`
       <div class="army-row">
-        <div><strong>${armyEscape(bot.name)}</strong>
-        <div class="army-small">${bot.deployed ? Math.ceil(bot.hp) + " / " + bot.max_hp + " HP" : "In reserve"}</div></div>
+        <div><strong>#${bot.id+1} · ${armyEscape(bot.name)}</strong>
+        <div class="army-small">${bot.deployed ? "Lane "+(bot.lane+1)+" · "+Math.ceil(bot.hp) + " / " + bot.max_hp + " HP" : "In reserve"}</div></div>
         ${!running ? "" : !bot.deployed ? `<button class="army-btn ${bot.id===armyBattleSelected?"primary":""}" onclick="armyRaidSelectBot(${bot.id})">${bot.id===armyBattleSelected?"Selected":"Select"}</button>`
           : bot.hp>0 && !bot.ability_used ? `<button class="army-btn" onclick="armyRaidAction('ability',${bot.id})">Overcharge</button>` : bot.hp<=0 ? "Defeated" : "Ability used"}
       </div>`).join("");
@@ -6563,6 +6744,7 @@ function armyRaidRender(result) {
       : `<div class="army-notice ${state.status==="victory"?"army-success":"army-error"}">
            <strong>${state.status==="victory"?"Victory!":"Defeat"}</strong>
            <p>Personal: +${armyNumber(state.personal_reward)} Army Tokens · Treasury: +${armyNumber(state.treasury_reward)} Army Tokens</p>
+           ${state.core_drop?'<strong style="color:#6cf4e4">◆ +1 Matrix Core</strong>':""}
            <p class="army-small">Your Transformers remain in your collection.</p>
          </div>`;
     const start=document.getElementById("army-raid-start");
@@ -6578,8 +6760,9 @@ function armyRaidCanvasClick(event) {
     if (!armyBattle || armyBattle.state.status!=="running") return;
     const bounds=event.currentTarget.getBoundingClientRect();
     const x=(event.clientX-bounds.left)*720/bounds.width;
-    const y=(event.clientY-bounds.top)*420/bounds.height;
-    if(x<=75) armyRaidDeploy(Math.min(2,Math.max(0,Math.floor(y/140))));
+    const count=armyBattle.state.lanes?.length||3;
+    const lane=Math.floor((event.clientY-bounds.top)*count/bounds.height);
+    if(x<=75&&lane>=0&&lane<count) armyRaidDeploy(lane);
 }
 
 function armyRaidDeploy(lane) {
