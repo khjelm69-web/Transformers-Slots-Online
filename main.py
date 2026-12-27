@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.5
+# TRANSFORMERS SLOTS ONLINE V2.6
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -720,6 +720,8 @@ def register(data: AccountRequest):
             VALUES (%s, %s)
             RETURNING id, username, energon
         """, (username, hash_password(data.password))).fetchone()
+
+        new_command(con,player["id"])
 
     return {"message": "Account created", "player": player}
 
@@ -2026,7 +2028,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.5</span></h1>
+<h1>Transformers Slots <span class="version">v2.6</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2124,6 +2126,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.6 · Army Command</h3><p>Lead your own Army. Recruit AI squads, promote your officers and join weekly operations with allied players. Former members keep their upgrades and receive a share of their old Treasury.</p></div>
     <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Each rarity gains 50% raid attack damage over the previous tier. Level 15 fields a Legendary in every lane. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
     <div class="card"><h3>UPDATE 2.4 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron have arrived on Earth! Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
     <div class="card"><h3>UPDATE 2.3 · Earth Expansion</h3><p>Mirage joins Jazz in Earth’s Legendary pool. Collect all 35 Transformers and track your progress in the Autobots, Earth Completionist and Ultimate Collector sets. Raids now target 15 FPS with sharper graphics and animated fire.</p></div>
@@ -2305,7 +2308,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.5</footer>
+<footer>Transformers Slots Online • V2.6</footer>
 
 
 <script>
@@ -4047,7 +4050,7 @@ def army_member(con, player_id, lock=False):
             m.player_id,
             m.role,
             a.name,
-            a.creator_id,
+            a.creator_id, a.badge, a.tint,
             a.treasury,
             a.rank,
             a.capacity,
@@ -4089,9 +4092,7 @@ def require_army_spender(member):
 def army_member_count(con, army_id):
 
     row = con.execute("""
-        SELECT COUNT(*) AS amount
-        FROM army_members
-        WHERE army_id = %s
+        SELECT 1+COUNT(*) AS amount FROM command_ai WHERE army_id=%s AND grade>=0
     """, (army_id,)).fetchone()
 
     return row["amount"]
@@ -4147,13 +4148,19 @@ def make_merchant_stock(rank):
     return stock
 
 
+def merchant_period(con, aid):
+    collector = con.execute("""SELECT 1 FROM command_ai WHERE army_id=%s AND grade>=0
+                            AND specialty='Collector' LIMIT 1""",(aid,)).fetchone()
+    return 18*3600 if collector else ARMY_MERCHANT_REFRESH
+
+
 def refresh_army_merchant(con, army):
 
     now = time.time()
 
     if (
         not army["merchant_stock"]
-        or now - army["merchant_refreshed"] >= ARMY_MERCHANT_REFRESH
+        or now - army["merchant_refreshed"] >= merchant_period(con,army["army_id"])
     ):
         stock = make_merchant_stock(army["rank"])
 
@@ -4225,18 +4232,13 @@ def army_me(player=Depends(current_player)):
         """, (player["id"],)).fetchone()
 
         if not member:
-            return {
-                "in_army": False,
-                "army_tokens": token_row["army_tokens"],
-                "leave_cooldown": max(
-                    0,
-                    int(
-                        token_row["army_leave_until"]
-                        - time.time()
-                    )
-                )
-            }
-
+            con.execute("SELECT id FROM players WHERE id=%s FOR UPDATE",(player["id"],))
+            if not army_member(con,player["id"]):
+                new_command(con,player["id"])
+            member = require_army(con,player["id"],lock=True)
+        settle_recruits(con,member)
+        recruit(con,member)
+        command = command_view(con,member)
         stock = refresh_army_merchant(con, member)
         raid_roster = get_collection(con, player["id"])
 
@@ -4255,14 +4257,6 @@ def army_me(player=Depends(current_player)):
                 p.username
         """, (member["army_id"],)).fetchall()
 
-        proposals = con.execute("""
-            SELECT id, proposed_by, amount, purpose, status, created_at
-            FROM army_proposals
-            WHERE army_id = %s
-            ORDER BY id DESC
-            LIMIT 20
-        """, (member["army_id"],)).fetchall()
-
     return {
         "in_army": True,
         "army": {
@@ -4272,7 +4266,7 @@ def army_me(player=Depends(current_player)):
             "rank": member["rank"],
             "treasury": member["treasury"],
             "capacity": member["capacity"],
-            "member_count": len(members),
+            "member_count": 1+sum(r["grade"]>=0 for r in command["ai"]),
             "raid_slots": member["raid_slots"],
             "next_slot_cost": ARMY_RAID_SLOT_COSTS.get(member["raid_slots"]+1),
             "roster": raid_roster,
@@ -4283,7 +4277,7 @@ def army_me(player=Depends(current_player)):
             ),
             "merchant_stock": stock,
             "members": members,
-            "proposals": proposals
+            "command": command
         },
         "matrix_cores": token_row["matrix_cores"], "core_version": token_row["core_version"],
         "army_tokens": token_row["army_tokens"]
@@ -4293,42 +4287,6 @@ def army_me(player=Depends(current_player)):
 # ============================================================
 # CREATE AND FIND ARMIES
 # ============================================================
-
-class ArmyCreateRequest(BaseModel):
-    name: str = Field(min_length=3, max_length=24)
-
-
-class ArmyJoinRequest(BaseModel):
-    army_id: int
-
-
-class ArmyRoleRequest(BaseModel):
-    player_id: int
-    role: str
-
-
-class ArmyKickRequest(BaseModel):
-    player_id: int
-
-
-class ArmyProposalRequest(BaseModel):
-    amount: int = Field(gt=0, le=1000000)
-    purpose: str = Field(min_length=3, max_length=150)
-
-
-class ArmySpendRequest(BaseModel):
-    amount: int = Field(gt=0, le=1000000)
-    purpose: str = Field(min_length=3, max_length=150)
-
-
-class ArmyDistributeRequest(BaseModel):
-    player_id: int
-    amount: int = Field(gt=0, le=1000000)
-
-
-class ArmyChatRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=ARMY_CHAT_LIMIT)
-
 
 class ArmyUpgradeRequest(BaseModel):
     upgrade: str
@@ -4349,506 +4307,6 @@ class ArmyRaidActionRequest(BaseModel):
     bot_index: int | None = None
     lane: int | None = None
 
-
-@app.post("/api/v1/armies/create")
-def create_army(data: ArmyCreateRequest, player=Depends(current_player)):
-
-    name = data.name.strip()
-
-    if not name or not name.replace(" ", "").replace("_", "").isalnum():
-        raise HTTPException(
-            400,
-            "Army names can only contain letters, numbers, spaces and underscores."
-        )
-
-    with db() as con:
-
-        if army_member(con, player["id"]):
-            raise HTTPException(400, "You are already in an army.")
-
-        player_row = con.execute("""
-            SELECT army_leave_until
-            FROM players
-            WHERE id = %s
-            FOR UPDATE
-        """, (player["id"],)).fetchone()
-
-        if player_row["army_leave_until"] > time.time():
-            remaining = int(player_row["army_leave_until"] - time.time())
-            raise HTTPException(
-                400,
-                f"You must wait {remaining} seconds before joining or creating another army."
-            )
-
-        try:
-            army = con.execute("""
-                INSERT INTO armies (name, creator_id)
-                VALUES (%s, %s)
-                RETURNING id
-            """, (name, player["id"])).fetchone()
-        except psycopg.errors.UniqueViolation:
-            raise HTTPException(409, "An army with that name already exists.")
-
-        con.execute("""
-            INSERT INTO army_members (army_id, player_id, role)
-            VALUES (%s, %s, 'Leader')
-        """, (army["id"], player["id"]))
-
-        stock = make_merchant_stock("Bronze")
-
-        con.execute("""
-            UPDATE armies
-            SET merchant_stock = %s,
-                merchant_refreshed = %s
-            WHERE id = %s
-        """, (Jsonb(stock), time.time(), army["id"]))
-
-        v2_rank_progress(con, player["id"], "Bronze")
-
-    return {
-        "message": "Army created. You are its Leader.",
-        "army_id": army["id"]
-    }
-
-
-@app.get("/api/v1/armies/search")
-def search_armies(player=Depends(current_player)):
-
-    with db() as con:
-        rows = con.execute("""
-            SELECT
-                a.id,
-                a.name,
-                a.rank,
-                a.capacity,
-                COUNT(m.player_id) AS member_count
-            FROM armies a
-            LEFT JOIN army_members m ON m.army_id = a.id
-            GROUP BY a.id
-            ORDER BY a.name
-            LIMIT 100
-        """).fetchall()
-
-    return {"armies": rows}
-
-
-@app.post("/api/v1/armies/join")
-def join_army(data: ArmyJoinRequest, player=Depends(current_player)):
-
-    with db() as con:
-
-        if army_member(con, player["id"]):
-            raise HTTPException(400, "You are already in an army.")
-
-        player_row = con.execute("""
-            SELECT army_leave_until
-            FROM players
-            WHERE id = %s
-            FOR UPDATE
-        """, (player["id"],)).fetchone()
-
-        if player_row["army_leave_until"] > time.time():
-            remaining = int(player_row["army_leave_until"] - time.time())
-            raise HTTPException(
-                400,
-                f"You must wait {remaining} seconds before joining another army."
-            )
-
-        army = con.execute("""
-            SELECT id, capacity, rank
-            FROM armies
-            WHERE id = %s
-            FOR UPDATE
-        """, (data.army_id,)).fetchone()
-
-        if not army:
-            raise HTTPException(404, "Army not found.")
-
-        count = army_member_count(con, army["id"])
-
-        if count >= army["capacity"]:
-            raise HTTPException(400, "This army is full.")
-
-        con.execute("""
-            INSERT INTO army_members (army_id, player_id, role)
-            VALUES (%s, %s, 'Soldier')
-        """, (army["id"], player["id"]))
-
-        v2_rank_progress(con, player["id"], army["rank"])
-
-    return {"message": "You joined the army."}
-
-
-# ============================================================
-# LEAVE, DISBAND AND MEMBER MANAGEMENT
-# ============================================================
-
-@app.post("/api/v1/armies/leave")
-def leave_army(player=Depends(current_player)):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-
-        v2_rank_progress(con, player["id"], member["rank"])
-        if member["role"] == "Leader":
-            # Leaving as Leader disbands the entire army.
-            con.execute("""
-                UPDATE players
-                SET army_leave_until = %s
-                WHERE id IN (
-                    SELECT player_id
-                    FROM army_members
-                    WHERE army_id = %s
-                )
-            """, (time.time() + ARMY_LEAVE_COOLDOWN, member["army_id"]))
-
-            v2_before_disband(con, member["army_id"])
-            con.execute("""
-                DELETE FROM armies WHERE id = %s
-            """, (member["army_id"],))
-
-            return {
-                "message": "You left as Leader. The army was disbanded and all army data was deleted."
-            }
-
-        con.execute("""
-            DELETE FROM army_members
-            WHERE army_id = %s AND player_id = %s
-        """, (member["army_id"], player["id"]))
-
-        con.execute("""
-            UPDATE players
-            SET army_leave_until = %s
-            WHERE id = %s
-        """, (time.time() + ARMY_LEAVE_COOLDOWN, player["id"]))
-
-    return {
-        "message": f"You left the army. You must wait {ARMY_LEAVE_COOLDOWN} seconds before joining or creating another."
-    }
-
-
-@app.post("/api/v1/armies/disband")
-def disband_army(player=Depends(current_player)):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-        require_army_leader(member)
-
-        con.execute("""
-            UPDATE players
-            SET army_leave_until = %s
-            WHERE id IN (
-                SELECT player_id
-                FROM army_members
-                WHERE army_id = %s
-            )
-        """, (time.time() + ARMY_LEAVE_COOLDOWN, member["army_id"]))
-
-        v2_before_disband(con, member["army_id"])
-        con.execute("""
-            DELETE FROM armies WHERE id = %s
-        """, (member["army_id"],))
-
-    return {"message": "Army disbanded. Its treasury, upgrades, chat and history were deleted."}
-
-
-@app.post("/api/v1/armies/role")
-def change_army_role(
-    data: ArmyRoleRequest,
-    player=Depends(current_player)
-):
-
-    if data.role not in ("Commander", "Officer", "Soldier"):
-        raise HTTPException(400, "Invalid army role.")
-
-    with db() as con:
-
-        leader = require_army(con, player["id"], lock=True)
-        require_army_leader(leader)
-
-        target = con.execute("""
-            SELECT player_id, role
-            FROM army_members
-            WHERE army_id = %s AND player_id = %s
-            FOR UPDATE
-        """, (leader["army_id"], data.player_id)).fetchone()
-
-        if not target:
-            raise HTTPException(404, "That player is not in your army.")
-
-        if target["role"] == "Leader":
-            raise HTTPException(400, "Leadership cannot be transferred or changed.")
-
-        if data.role == "Commander":
-            commanders = con.execute("""
-                SELECT COUNT(*) AS amount
-                FROM army_members
-                WHERE army_id = %s AND role = 'Commander'
-            """, (leader["army_id"],)).fetchone()["amount"]
-
-            if target["role"] != "Commander" and commanders >= 2:
-                raise HTTPException(400, "An army can only have 2 Commanders.")
-
-        if data.role == "Officer":
-            officers = con.execute("""
-                SELECT COUNT(*) AS amount
-                FROM army_members
-                WHERE army_id = %s AND role = 'Officer'
-            """, (leader["army_id"],)).fetchone()["amount"]
-
-            if target["role"] != "Officer" and officers >= 5:
-                raise HTTPException(400, "An army can only have 5 Officers.")
-
-        con.execute("""
-            UPDATE army_members
-            SET role = %s
-            WHERE army_id = %s AND player_id = %s
-        """, (data.role, leader["army_id"], data.player_id))
-
-    return {"message": "Army role updated."}
-
-
-@app.post("/api/v1/armies/kick")
-def kick_army_member(
-    data: ArmyKickRequest,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        leader = require_army(con, player["id"], lock=True)
-        require_army_leader(leader)
-
-        if data.player_id == player["id"]:
-            raise HTTPException(400, "Use Leave Army or Disband Army instead.")
-
-        target = con.execute("""
-            SELECT role
-            FROM army_members
-            WHERE army_id = %s AND player_id = %s
-            FOR UPDATE
-        """, (leader["army_id"], data.player_id)).fetchone()
-
-        if not target:
-            raise HTTPException(404, "That player is not in your army.")
-
-        v2_rank_progress(con, data.player_id, leader["rank"])
-        con.execute("""
-            DELETE FROM army_members
-            WHERE army_id = %s AND player_id = %s
-        """, (leader["army_id"], data.player_id))
-
-        con.execute("""
-            UPDATE players
-            SET army_leave_until = %s
-            WHERE id = %s
-        """, (time.time() + ARMY_LEAVE_COOLDOWN, data.player_id))
-
-    return {"message": "Player removed from the army."}
-
-# ============================================================
-# ARMY TREASURY AND SPENDING
-# ============================================================
-
-@app.post("/api/v1/armies/proposals")
-def create_army_proposal(
-    data: ArmyProposalRequest,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-
-        if member["role"] != "Officer":
-            raise HTTPException(
-                403,
-                "Only Officers can propose treasury spending."
-            )
-
-        if data.amount > member["treasury"]:
-            raise HTTPException(
-                400,
-                "The proposal amount is greater than the army treasury."
-            )
-
-        proposal = con.execute("""
-            INSERT INTO army_proposals (
-                army_id, proposed_by, amount, purpose
-            )
-            VALUES (%s, %s, %s, %s)
-            RETURNING id
-        """, (
-            member["army_id"],
-            player["id"],
-            data.amount,
-            data.purpose.strip()
-        )).fetchone()
-
-    return {
-        "message": "Spending proposal submitted.",
-        "proposal_id": proposal["id"]
-    }
-
-
-@app.post("/api/v1/armies/proposals/{proposal_id}/approve")
-def approve_army_proposal(
-    proposal_id: int,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-        require_army_spender(member)
-
-        proposal = con.execute("""
-            SELECT id, amount, status, proposed_by
-            FROM army_proposals
-            WHERE id = %s AND army_id = %s
-            FOR UPDATE
-        """, (proposal_id, member["army_id"])).fetchone()
-
-        if not proposal:
-            raise HTTPException(404, "Proposal not found.")
-
-        if proposal["status"] != "Pending":
-            raise HTTPException(400, "This proposal has already been handled.")
-
-        if proposal["proposed_by"] == player["id"]:
-            raise HTTPException(403, "You cannot approve your own proposal.")
-
-        if member["treasury"] < proposal["amount"]:
-            raise HTTPException(400, "The army treasury no longer has enough tokens.")
-
-        con.execute("""
-            UPDATE armies
-            SET treasury = treasury - %s
-            WHERE id = %s
-        """, (proposal["amount"], member["army_id"]))
-
-        con.execute("""
-            UPDATE army_proposals
-            SET status = 'Approved', approved_by = %s
-            WHERE id = %s
-        """, (player["id"], proposal_id))
-
-    return {"message": "Proposal approved and tokens spent."}
-
-
-@app.post("/api/v1/armies/proposals/{proposal_id}/reject")
-def reject_army_proposal(
-    proposal_id: int,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-        require_army_spender(member)
-
-        proposal = con.execute("""
-            SELECT id, status
-            FROM army_proposals
-            WHERE id = %s AND army_id = %s
-            FOR UPDATE
-        """, (proposal_id, member["army_id"])).fetchone()
-
-        if not proposal:
-            raise HTTPException(404, "Proposal not found.")
-
-        if proposal["status"] != "Pending":
-            raise HTTPException(400, "This proposal has already been handled.")
-
-        con.execute("""
-            UPDATE army_proposals
-            SET status = 'Rejected', approved_by = %s
-            WHERE id = %s
-        """, (player["id"], proposal_id))
-
-    return {"message": "Proposal rejected."}
-
-
-@app.post("/api/v1/armies/spend")
-def spend_army_tokens(
-    data: ArmySpendRequest,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        member = require_army(con, player["id"], lock=True)
-        require_army_spender(member)
-
-        if data.amount > member["treasury"]:
-            raise HTTPException(400, "Not enough tokens in the army treasury.")
-
-        con.execute("""
-            UPDATE armies
-            SET treasury = treasury - %s
-            WHERE id = %s
-        """, (data.amount, member["army_id"]))
-
-        con.execute("""
-            INSERT INTO army_proposals (
-                army_id, proposed_by, amount, purpose,
-                status, approved_by
-            )
-            VALUES (%s, %s, %s, %s, 'Approved', %s)
-        """, (
-            member["army_id"],
-            player["id"],
-            data.amount,
-            data.purpose.strip(),
-            player["id"]
-        ))
-
-    return {"message": "Army Tokens spent."}
-
-
-@app.post("/api/v1/armies/distribute")
-def distribute_army_tokens(
-    data: ArmyDistributeRequest,
-    player=Depends(current_player)
-):
-
-    with db() as con:
-
-        leader = require_army(con, player["id"], lock=True)
-        require_army_leader(leader)
-
-        target = con.execute("""
-            SELECT player_id
-            FROM army_members
-            WHERE army_id = %s AND player_id = %s
-        """, (leader["army_id"], data.player_id)).fetchone()
-
-        if not target:
-            raise HTTPException(404, "That player is not in your army.")
-
-        if data.amount > leader["treasury"]:
-            raise HTTPException(400, "Not enough tokens in the army treasury.")
-
-        con.execute("""
-            UPDATE armies
-            SET treasury = treasury - %s
-            WHERE id = %s
-        """, (data.amount, leader["army_id"]))
-
-        con.execute("""
-            UPDATE players
-            SET army_tokens = army_tokens + %s
-            WHERE id = %s
-        """, (data.amount, data.player_id))
-
-    return {"message": "Army Tokens distributed to the member."}
-
-
-# ============================================================
-# ARMY UPGRADES
-# ============================================================
 
 @app.post("/api/v1/armies/upgrade")
 def upgrade_army(
@@ -5051,60 +4509,6 @@ def claim_generator_bonus(player=Depends(current_player)):
 
 
 # ============================================================
-# ARMY CHAT
-# ============================================================
-
-@app.get("/api/v1/armies/chat")
-def get_army_chat(player=Depends(current_player)):
-
-    with db() as con:
-
-        member = require_army(con, player["id"])
-
-        rows = con.execute("""
-            SELECT username, message, created_at
-            FROM army_chat
-            WHERE army_id = %s
-            ORDER BY id DESC
-            LIMIT 50
-        """, (member["army_id"],)).fetchall()
-
-    rows.reverse()
-
-    return {"messages": rows}
-
-
-@app.post("/api/v1/armies/chat")
-def send_army_chat(
-    data: ArmyChatRequest,
-    player=Depends(current_player)
-):
-
-    message_text = data.message.strip()
-
-    if not message_text:
-        raise HTTPException(400, "Message cannot be empty.")
-
-    with db() as con:
-
-        member = require_army(con, player["id"])
-
-        con.execute("""
-            INSERT INTO army_chat (
-                army_id, player_id, username, message
-            )
-            VALUES (%s, %s, %s, %s)
-        """, (
-            member["army_id"],
-            player["id"],
-            player["username"],
-            message_text
-        ))
-
-    return {"message": "Message sent."}
-
-
-# ============================================================
 # ARMY MERCHANT
 # ============================================================
 
@@ -5116,6 +4520,7 @@ def get_army_merchant(player=Depends(current_player)):
         member = require_army(con, player["id"], lock=True)
         stock = refresh_army_merchant(con, member)
 
+        period = merchant_period(con,member["army_id"])
         treasury = con.execute("""
             SELECT treasury
             FROM armies
@@ -5129,7 +4534,7 @@ def get_army_merchant(player=Depends(current_player)):
         "refresh_seconds": max(
             0,
             int(
-                ARMY_MERCHANT_REFRESH
+                period
                 - (time.time() - member["merchant_refreshed"])
             )
         )
@@ -5427,6 +4832,7 @@ def persist_raid_battle(con, row, state, player_id, army_id):
             con.execute("UPDATE armies SET treasury = treasury + %s WHERE id = %s",
                         (treasury, army_id))
         if won:
+            alliance_hits(con, army_id, state["level"])
             v2_record_raid_win(con, player_id, state["level"])
             v2_activity(con, player_id, {"raid_wins": 1, "raid_advanced": int(state["level"] >= 6)})
         con.execute("""
@@ -5535,10 +4941,10 @@ def army_raid_history(player=Depends(current_player)):
                 h.created_at
             FROM army_raid_history h
             JOIN players p ON p.id = h.player_id
-            WHERE h.army_id = %s
+            WHERE h.player_id = %s
             ORDER BY h.id DESC
             LIMIT 50
-        """, (member["army_id"],)).fetchall()
+        """, (player["id"],)).fetchall()
 
     return {"history": rows}
 
@@ -5547,6 +4953,16 @@ def army_raid_history(player=Depends(current_player)):
 # ============================================================
 
 ARMY_CSS = r"""
+#page-armies .cmd-title{color:var(--accent);display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
+.cmd-title span{display:grid;place-items:center;border:1px solid currentColor;width:44px;height:44px;border-radius:14px;font-size:28px;background:#101c32}
+.cmd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;margin-top:16px}
+.cmd-card,.cmd-front{padding:16px;background:linear-gradient(130deg,#142a40,#091324);border:1px solid #314967;border-radius:14px;overflow-wrap:anywhere}
+.cmd-card small,.cmd-card b,.cmd-log b{color:#78e2ff;letter-spacing:.04em}
+.cmd-card summary{cursor:pointer;color:#b4cfea}
+.cmd-front progress{display:block;width:100%;margin:12px 0;accent-color:#5ce5bf}
+.cmd-log{max-height:240px;overflow:auto;overflow-wrap:anywhere;background:#081321;padding:12px;border-radius:10px}
+.cmd-log p{margin:6px 0}
+
 .raid-battle { margin-top: 15px; padding: 12px; background: #0d1a24; border: 1px solid #405e70; border-radius: 10px; }
 .raid-header { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:10px; color:#bbe6ed; }
 #army-raid-canvas { display:block; width:100%; height:auto; border-radius:7px; border:1px solid #507082; touch-action:manipulation; }
@@ -5746,7 +5162,7 @@ ARMY_HTML = r"""
   <div class="army-wrap">
     <div class="army-header">
       <h2>⚔️ Armies</h2>
-      <div class="army-muted">Build your army. Upgrade your base. Fight raids together.</div>
+      <div class="army-muted">Recruit AI squads. Lead your Army. Team up with allied commanders.</div>
       <div class="army-actions">
         <button class="army-btn" onclick="loadArmy()">↻ Refresh</button>
       </div>
@@ -5864,11 +5280,7 @@ async function loadArmy() {
         armyData = await armyRequest("/api/v1/armies/me");
         if (!armyData) armyData = {};
 
-        if (!armyData.in_army || !armyData.army) {
-            renderArmyJoin();
-        } else {
-            renderArmyDashboard();
-        }
+        renderArmyDashboard();
     } catch (err) {
         content.innerHTML =
             '<div class="army-card army-error">' +
@@ -5877,114 +5289,91 @@ async function loadArmy() {
     }
 }
 
-function renderArmyJoin() {
-    v2BossStop();
-    clearTimeout(armyBattleTimer);
-    armyBattle = null;
-    armyBattleSelected = null;
-    armyBattleOwner = null;
-    armyBattlePendingAction = null;
-    armyRaidSelection = null;
-    armyCurrentTab = "overview";
-    const content = document.getElementById("army-content");
-    content.innerHTML = `
-      <div class="army-card">
-        <h3>You are not in an army</h3>
-        <p class="army-muted">Create your own army or search for an existing one.</p>
-        ${armyData.leave_cooldown > 0 ? `<p class="army-notice">Joining cooldown: ${armyData.leave_cooldown} seconds remaining (refresh to update).</p>` : ""}
-        <label class="army-label">Army name</label>
-        <input class="army-input" id="army-create-name" maxlength="24"
-               placeholder="Enter an army name">
-        <button class="army-btn primary" onclick="armyCreate()">Create Army</button>
-      </div>
-
-      <div class="army-card">
-        <h3>Find an Army</h3>
-        <label class="army-label">Search by name</label>
-        <input class="army-input" id="army-search-name"
-               placeholder="Search armies">
-        <button class="army-btn" onclick="armySearch()">Search</button>
-        <div id="army-search-results"></div>
-      </div>
-    `;
+const cmdColor={Ice:"#74deff",Amber:"#ffc568",Mint:"#60edbc",Violet:"#c9a4ff"};
+const cmdMark={Star:"★",Shield:"⛨",Bolt:"ϟ",Crown:"♛"};
+const cmdSkill={Raider:"Raids every 30 minutes",Defender:"30% more squad health",Strategist:"20% more squad damage",Support:"6 extra tokens per win",Collector:"Finds squad bots and shortens merchant restocks to 18 hours"};
+function cmdButton(action,id,label,style=""){
+    return `<button class="army-btn ${style}" onclick="commandAct('${action}',${id})">${label}</button>`;
 }
-
-async function armyCreate() {
-    const name = document.getElementById("army-create-name").value.trim();
-    if (!name) return armyNotice("Enter an Army name first.", true);
-
-    try {
-        await armyRequest("/api/v1/armies/create", "POST", {name});
-        armyNotice("Your Army has been created.");
+function cmdOptions(list,v){
+    return list.map(n=>`<option ${n===v?'selected':''}>${armyEscape(n)}</option>`).join("");
+}
+let cmdBusy=false;
+async function commandAct(action,target=0){
+    if(cmdBusy)return;
+    if(action==="dismiss"&&!confirm("Dismiss this AI recruit? Its level and service record will be lost."))return;
+    if(action==="end"&&!confirm("Close this invitation or Alliance? Its shared progress and chat will no longer be available."))return;
+    const body={action,target};
+    if(action==="customise"){
+        body.text=document.getElementById("cmd-name").value;
+        body.badge=document.getElementById("cmd-badge").value;
+        body.tint=document.getElementById("cmd-tint").value;
+    }
+    if(action==="chat"){
+        body.text=document.getElementById("msg-"+target).value.trim();
+        if(!body.text)return;
+    }
+    cmdBusy=true;
+    try{
+        const r=await armyRequest("/armies/command","POST",body);
         await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not create the Army.", true);
-    }
+        armyNotice(r.message);
+    }catch(e){armyNotice(e.message,true)}
+    finally{cmdBusy=false}
 }
-
-async function armySearch() {
-    const name = document.getElementById("army-search-name").value.trim();
-    const results = document.getElementById("army-search-results");
-    results.innerHTML = '<div class="army-empty">Searching...</div>';
-
-    try {
-        const data = await armyRequest(
-            "/api/v1/armies/search"
-        );
-        const allArmies = Array.isArray(data) ? data :
-            armyGet(data, ["armies", "results"], []);
-        const armies = allArmies.filter(a =>
-            String(a.name || "").toLowerCase().includes(name.toLowerCase())
-        );
-
-        if (!Array.isArray(armies) || !armies.length) {
-            results.innerHTML = '<div class="army-empty">No armies found.</div>';
-            return;
-        }
-
-        results.innerHTML = armies.map(a => {
-            const id = armyGet(a, ["id", "army_id"], "");
-            const name = armyGet(a, ["name"], "Unnamed Army");
-            const count = armyGet(a, ["member_count", "members"], "?");
-            return `
-              <div class="army-row">
-                <div>
-                  <strong>${armyEscape(name)}</strong>
-                  <div class="army-small">Members: ${armyEscape(count)}</div>
-                </div>
-                <button class="army-btn primary"
-                  onclick="armyJoin('${armyEscape(id)}')">Join</button>
-              </div>`;
-        }).join("");
-    } catch (err) {
-        results.innerHTML =
-            '<div class="army-notice army-error">' +
-            armyEscape(err.message || "Search failed.") + '</div>';
-    }
+function aiCards(rows){
+    if(!rows.length)return '<p class="army-muted">Accept an applicant to start your first patrol.</p>';
+    return '<div class="cmd-grid">'+rows.map(r=>{
+        const button=(action,label,style)=>cmdButton(action,r.id,label,style);
+        const active=r.grade>=0;
+        return `<article class="cmd-card">
+            <small>AI · ${armyEscape(r.role)} · LV ${r.level}</small>
+            <h3>${armyEscape(r.callsign)}</h3>
+            <b>${armyEscape(r.specialty)}</b>
+            <p>${cmdSkill[r.specialty]}</p>
+            <details><summary>Squad · ${r.squad.length}</summary><p>${r.squad.map(armyEscape).join(" · ")}</p></details>
+            ${active?`<p>${r.wins} wins · ${armyNumber(r.earned)} tokens<br>Next patrol in ${r.next} min</p>
+                <p class="army-muted">${armyEscape(r.report||"First patrol underway")}</p>`:""}
+            <div class="army-actions">${active?
+                (r.grade<2?button("promote","Promote"):"")+(r.grade>0?button("demote","Demote"):"")+button("dismiss","Dismiss","danger"):
+                button("accept","Accept","primary")+button("reject","Reject")}</div>
+        </article>`;
+    }).join("")+'</div>';
 }
-
-async function armyJoin(id) {
-    if (!confirm("Join this Army?")) return;
-    try {
-        await armyRequest("/api/v1/armies/join", "POST", {army_id: id});
-        armyNotice("You joined the Army.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not join this Army.", true);
-    }
+function alliancePanel(cmd){
+    const esc=armyEscape;
+    return `<div class="army-card"><h3>Alliance operations</h3>
+      <p>Invite another commander to fight a shared weekly siege. Members and Treasuries stay separate. Each active alliance has its own chat.</p>
+      <p class="army-muted">Week ${esc(cmd.cycle)} · Each raid victory deals damage equal to its level. Each ally must deal 100 damage. Earn 500 Treasury Tokens once per Army per week.</p>
+      <button class="army-btn" onclick="loadArmy()">Refresh Alliances</button></div>
+      ${cmd.links.map(l=>{
+        const btn=(a,t,style)=>cmdButton(a,l.id,t,style);
+        return `<div class="army-card"><h3>${esc(l.name)} · ${esc(l.username)}</h3>
+         ${l.status==="pending"?`<p>${l.incoming?"Invitation received":"Invitation sent"}</p>
+           ${l.incoming?btn("ally","Accept alliance","primary"):""} ${btn("end",l.incoming?"Decline":"Withdraw")}`:
+         `<div class="cmd-front"><b>Alliance siege · ${200-l.mine-l.theirs} HQ remaining</b>
+           <progress max="200" value="${l.mine+l.theirs}"></progress>
+           You ${l.mine}/100 · Ally ${l.theirs}/100</div>
+           ${cmd.claimed?"Weekly reward collected":l.mine+l.theirs===200?btn("claim","Claim 500 Treasury Tokens","primary"):'<button class="army-btn" onclick="armyTab(\'raids\')">Launch a raid</button>'}
+           <h4>Alliance chat</h4><div class="cmd-log">${l.messages.map(m=>`<p><b>${esc(m.username)}</b> ${esc(m.message)}</p>`).join("")||"No messages yet."}</div>
+           <input class="army-input" aria-label="Message ${esc(l.name)}" id="msg-${l.id}" maxlength="300" placeholder="Message your ally">
+           ${btn("chat","Send","primary")} ${btn("end","End alliance","danger")}`}
+         </div>`;
+      }).join("")}
+      <div class="army-card"><h3>Find allies</h3><div class="cmd-grid">
+      ${cmd.others.map(a=>`<article class="cmd-card"><small>${esc(a.rank)}</small><h3>${esc(a.name)}</h3><p>Leader · ${esc(a.username)}</p>${cmdButton("invite",a.id,"Invite")}</article>`).join("")||"No other available Armies yet."}</div></div>`;
 }
 
 function renderArmyDashboard() {
     const content = document.getElementById("army-content");
     const data = armyData || {};
     const army = data.army || {};
-    const members = army.members || [];
-    const proposals = army.proposals || [];
+    const cmd = army.command;
     const treasury = army.treasury || 0;
     const personalTokens = data.army_tokens || 0;
     const isLeader = army.role === "Leader";
     const canSpend = isLeader || army.role === "Commander";
-    const isOfficer = army.role === "Officer";
+
     const name = armyGet(army, ["name"], "Your Army");
     const rank = armyGet(army, ["rank"], "Bronze");
     const capacity = armyGet(army, ["capacity", "member_capacity"], 5);
@@ -5993,7 +5382,7 @@ function renderArmyDashboard() {
 
     content.innerHTML = `
       <div class="army-card">
-        <h3>${armyEscape(name)}</h3>
+        <h3 class="cmd-title" style="--accent:${cmdColor[cmd.tint]}"><span>${cmdMark[cmd.badge]}</span> ${armyEscape(name)}</h3>
         <p class="army-muted">Your role: ${armyEscape(army.role)}</p>
         <div class="army-grid">
           <div class="army-stat"><span class="army-muted">Personal Army Tokens</span>
@@ -6003,7 +5392,7 @@ function renderArmyDashboard() {
           <div class="army-stat"><span class="army-muted">Treasury</span>
             <strong id="army-treasury-total">${armyNumber(treasury)} Tokens</strong></div>
           <div class="army-stat"><span class="army-muted">Members</span>
-            <strong>${members.length} / ${armyEscape(capacity)}</strong></div>
+            <strong>${army.member_count} / ${armyEscape(capacity)}</strong></div>
           <div class="army-stat"><span class="army-muted">Raid Slots</span>
             <strong>${armyEscape(slots)}</strong></div>
           <div class="army-stat"><span class="army-muted">Generator Level</span>
@@ -6013,51 +5402,47 @@ function renderArmyDashboard() {
 
       <div class="army-tabs">
         <button class="army-tab active" onclick="armyTab('overview',this)">Overview</button>
-        <button class="army-tab" onclick="armyTab('members',this)">Members</button>
+        <button class="army-tab" onclick="armyTab('members',this)">AI recruits</button>
         <button class="army-tab" onclick="armyTab('upgrades',this)">Upgrades</button>
         <button class="army-tab" onclick="armyTab('raids',this)">Raids</button>
         <button class="army-tab" onclick="armyTab('boss',this)">Boss Battles</button>
         <button class="army-tab" onclick="armyTab('merchant',this)">Merchant</button>
-        <button class="army-tab" onclick="armyTab('treasury',this)">Treasury</button>
-        <button class="army-tab" onclick="armyTab('chat',this)">Chat</button>
+        <button class="army-tab" onclick="armyTab('allies',this)">Alliances</button>
+
       </div>
 
       <div id="army-panel-overview" class="army-panel active">
         <div class="army-card">
-          <h3>Army Overview</h3>
-          <p class="army-muted">Work together to earn Army Tokens, improve your Army and take on raids.</p>
+          <h3>Command overview</h3>
+          <p>Active AI recruits · ${army.member_count-1}. Current squads have earned ${armyNumber(cmd.ai.reduce((sum,r)=>sum+r.earned,0))} Treasury Tokens. Active alliances · ${cmd.links.filter(l=>l.status==="active").length}.</p>
           <div class="army-actions">
-            <button class="army-btn primary" onclick="armyClaimGenerator()">Claim Generator</button>
-            <button class="army-btn" onclick="armyTab('raids')">View Raids</button>
+            <button class="army-btn primary" onclick="armyTab('members')">Review applicants</button>
+            <button class="army-btn" onclick="armyTab('allies')">Find allies</button>
+            <button class="army-btn" onclick="armyClaimGenerator()">Claim Generator</button>
           </div>
         </div>
         <div class="army-card">
-          <h3>Army Rules</h3>
-          <ul class="army-muted">
-            <li>Leaders manage the Army and its members.</li>
-            <li>Commanders and Officers help manage Army activities.</li>
-            <li>Army Tokens are shared through the Treasury.</li>
-            <li>Raids are completed by individual players.</li>
-            <li>Leaving or being kicked starts the joining cooldown.</li>
-          </ul>
-        </div>
-        <div class="army-card">
-          <h3>Army Actions</h3>
+          <h3>Army identity</h3>
+          <label>Army name<input id="cmd-name" class="army-input" maxlength="24" value="${armyEscape(name)}"></label>
           <div class="army-actions">
-            <button class="army-btn danger" onclick="armyLeave()">Leave Army</button>
-            ${isLeader ? '<button class="army-btn danger" onclick="armyDisband()">Disband Army</button>' : ""}
+            <label>Emblem <select id="cmd-badge" class="army-input">${cmdOptions(cmd.badges,cmd.badge)}</select></label>
+            <label>Colour <select id="cmd-tint" class="army-input">${cmdOptions(cmd.colors,cmd.tint)}</select></label>
+            ${cmdButton("customise",0,"Save identity","primary")}
           </div>
-          ${isLeader ? '<div class="army-small">Leaving as Leader or disbanding permanently deletes this Army and its data.</div>' : ""}
         </div>
       </div>
-
       <div id="army-panel-members" class="army-panel">
         <div class="army-card">
-          <h3>Army Members</h3>
-          <div id="army-members-list">${renderArmyMembers(members)}</div>
+          <h3>AI applicants</h3>
+          <p>Each recruit brings a squad of five. Higher Army ranks attract stronger applicants. Only AI recruits can join your Army.</p>
+          ${aiCards(cmd.ai.filter(r=>r.grade<0))}
+        </div>
+        <div class="army-card">
+          <h3>Active patrols</h3>
+          <p>Recruits fight hourly and support weekly bosses. Refresh to collect up to 12 hours of patrol earnings. Every five wins grant a level up to 15. Promotions raise raid difficulty and pay.</p>
+          ${aiCards(cmd.ai.filter(r=>r.grade>=0))}
         </div>
       </div>
-
       <div id="army-panel-upgrades" class="army-panel">
         <div class="army-card">
           <h3>Army Upgrades</h3>
@@ -6071,7 +5456,7 @@ function renderArmyDashboard() {
         </div>
       </div>
 
-      <div id="army-panel-boss" class="army-panel"><div class="army-card"><h3>Weekly Army Boss</h3><button class="army-btn" onclick="v2LoadBoss()">Refresh Boss</button><div id="v2-boss-content"></div></div></div>
+      <div id="army-panel-boss" class="army-panel"><div class="army-card"><h3>Weekly Army Boss</h3><p>Submit your team of five. Each active AI recruit brings five more fighters when you start.</p><button class="army-btn" onclick="v2LoadBoss()">Refresh Boss</button><div id="v2-boss-content"></div></div></div>
       <div id="army-panel-raids" class="army-panel">
         <div class="army-card">
           <h3>Army Raids</h3>
@@ -6108,115 +5493,19 @@ function renderArmyDashboard() {
       <div id="army-panel-merchant" class="army-panel">
         <div class="army-card">
           <h3>Army Merchant</h3>
-          <p class="army-muted">Each Army has its own Merchant stock. All members can use personal Army Tokens. Leaders and Commanders can also use the shared Treasury.</p>
+          <p class="army-muted">Choose your personal tokens or your own Army Treasury. A Collector on patrol shortens the stock refresh from 24 to 18 hours.</p>
           <button class="army-btn" onclick="armyLoadMerchant()">Refresh Merchant</button>
           <div id="army-merchant-stock"></div>
         </div>
       </div>
 
-      <div id="army-panel-treasury" class="army-panel">
-        <div class="army-card">
-          <h3>Treasury</h3>
-          <p>Available: <strong id="army-treasury-available">${armyNumber(treasury)} Army Tokens</strong></p>
-          ${isOfficer ? `
-          <label class="army-label">Propose spending (Officers)</label>
-          <input class="army-input" type="number" min="1" id="army-proposal-amount" placeholder="Amount">
-          <input class="army-input" id="army-proposal-purpose" maxlength="150" placeholder="What is it for?">
-          <button class="army-btn" onclick="armyPropose()">Submit Proposal</button>
-          ` : ""}
-          ${canSpend ? `
-          <hr>
-          <h3>Direct Spending (Leader / Commander)</h3>
-          <input class="army-input" type="number" min="1" id="army-spend-amount" placeholder="Amount">
-          <input class="army-input" id="army-spend-purpose" maxlength="150" placeholder="Purpose">
-          <button class="army-btn" onclick="armySpend()">Spend Treasury Tokens</button>
-          ` : ""}
-          ${isLeader ? `
-          <hr>
-          <h3>Distribute Tokens (Leader)</h3>
-          <input class="army-input" type="number" min="1" id="army-distribute-player" placeholder="Player ID">
-          <input class="army-input" type="number" min="1" id="army-distribute-amount" placeholder="Amount">
-          <button class="army-btn" onclick="armyDistribute()">Distribute</button>
-          ` : ""}
-        </div>
-        <div class="army-card">
-          <h3>Spending Proposals</h3>
-          <div id="army-proposals-list">${renderArmyProposals(proposals)}</div>
-        </div>
-      </div>
-
-      <div id="army-panel-chat" class="army-panel">
-        <div class="army-card">
-          <h3>Army Chat</h3>
-          <button class="army-btn" onclick="armyLoadChat()">Refresh Chat</button>
-          <div id="army-chat-messages"></div>
-          <label class="army-label">Message</label>
-          <input class="army-input" id="army-chat-input" maxlength="300"
-                 placeholder="Write a message...">
-          <button class="army-btn primary" onclick="armySendChat()">Send</button>
-        </div>
-      </div>
+      <div id="army-panel-allies" class="army-panel">${alliancePanel(cmd)}</div>
     `;
 
     restoreArmyRaidSelection();
     raidChoices();
     showCores(data);
     armyTab(armyCurrentTab);
-}
-
-function renderArmyMembers(members) {
-    if (!Array.isArray(members) || !members.length) {
-        return '<div class="army-empty">No member information available.</div>';
-    }
-
-    return members.map(member => {
-        const id = armyGet(member, ["player_id", "id"], "");
-        const name = armyGet(member, ["username", "name"], "Player");
-        const role = armyGet(member, ["role"], "Soldier");
-        const isLeader = String(role).toLowerCase() === "leader";
-
-        return `
-          <div class="army-row">
-            <div>
-              <strong>${armyEscape(name)}</strong>
-              <div class="army-role">${armyEscape(role)}</div>
-              <div class="army-small">Player ID: ${armyEscape(id)}</div>
-            </div>
-            ${isLeader || armyData.army.role !== "Leader" ? "" : `
-              <div class="army-actions">
-                <select class="army-select" id="army-role-${armyEscape(id)}">
-                  <option value="Soldier" ${role === "Soldier" ? "selected" : ""}>Soldier</option>
-                  <option value="Officer" ${role === "Officer" ? "selected" : ""}>Officer</option>
-                  <option value="Commander" ${role === "Commander" ? "selected" : ""}>Commander</option>
-                </select>
-                <button class="army-btn" onclick="armyChangeRole('${armyEscape(id)}')">Change Role</button>
-                <button class="army-btn danger" onclick="armyKick('${armyEscape(id)}')">Kick</button>
-              </div>`}
-          </div>`;
-    }).join("");
-}
-
-function renderArmyProposals(proposals) {
-    if (!Array.isArray(proposals) || !proposals.length) {
-        return '<div class="army-empty">No pending proposals.</div>';
-    }
-
-    return proposals.map(p => {
-        const id = armyGet(p, ["id", "proposal_id"], "");
-        const amount = armyGet(p, ["amount"], 0);
-        const purpose = armyGet(p, ["purpose"], "No purpose provided");
-        return `
-          <div class="army-message">
-            <strong>${armyNumber(amount)} Tokens</strong>
-            <div>${armyEscape(purpose)}</div>
-            <div class="army-small">${armyEscape(p.status)}</div>
-            ${p.status === "Pending" && ["Leader", "Commander"].includes(armyData.army.role) ? `
-            <div class="army-actions">
-              <button class="army-btn primary" onclick="armyProposalAction('${armyEscape(id)}','approve')">Approve</button>
-              <button class="army-btn danger" onclick="armyProposalAction('${armyEscape(id)}','reject')">Reject</button>
-            </div>` : ""}
-          </div>`;
-    }).join("");
 }
 
 function armyTab(name, button=null) {
@@ -6236,62 +5525,8 @@ function armyTab(name, button=null) {
     if (name === "boss") v2LoadBoss();
     else v2BossStop();
     if (name === "merchant") armyLoadMerchant();
-    if (name === "chat") armyLoadChat();
+
     if (name === "raids") { armyLoadRaidHistory(); armyResumeRaid(); }
-}
-
-async function armyLeave() {
-    const warning = armyData.army.role === "Leader"
-        ? "Leaving as Leader permanently disbands this Army and deletes its Army data. Continue?"
-        : "Leave this Army? A cooldown applies before joining or creating another Army.";
-    if (!confirm(warning)) return;
-    try {
-        await armyRequest("/api/v1/armies/leave", "POST", {});
-        armyNotice("You left the Army.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not leave the Army.", true);
-    }
-}
-
-async function armyDisband() {
-    if (!confirm("WARNING: Disband this Army? This permanently deletes its members, Treasury, upgrades, Merchant stock, chat and raid history.")) return;
-    if (!confirm("Are you absolutely sure? This cannot be undone.")) return;
-    try {
-        await armyRequest("/api/v1/armies/disband", "POST", {});
-        armyNotice("Army disbanded.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not disband the Army.", true);
-    }
-}
-
-async function armyChangeRole(player_id) {
-    const select = document.getElementById("army-role-" + player_id);
-    if (!select) return;
-    try {
-        await armyRequest("/api/v1/armies/role", "POST", {
-            player_id: Number(player_id),
-            role: select.value
-        });
-        armyNotice("Member role updated.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not change role.", true);
-    }
-}
-
-async function armyKick(player_id) {
-    if (!confirm("Kick this member from the Army?")) return;
-    try {
-        await armyRequest("/api/v1/armies/kick", "POST", {
-            player_id: Number(player_id)
-        });
-        armyNotice("Member kicked.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not kick member.", true);
-    }
 }
 
 async function armyUpgrade(upgrade) {
@@ -6313,64 +5548,6 @@ async function armyClaimGenerator() {
         await loadArmy();
     } catch (err) {
         armyNotice(err.message || "Generator claim failed.", true);
-    }
-}
-
-async function armyPropose() {
-    const amount = Number(document.getElementById("army-proposal-amount").value);
-    const purpose = document.getElementById("army-proposal-purpose").value.trim();
-    if (!amount || amount < 1 || !purpose) {
-        return armyNotice("Enter an amount and purpose.", true);
-    }
-    try {
-        await armyRequest("/api/v1/armies/proposals", "POST", {amount, purpose});
-        armyNotice("Proposal submitted.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Could not submit proposal.", true);
-    }
-}
-
-async function armySpend() {
-    const amount = Number(document.getElementById("army-spend-amount").value);
-    const purpose = document.getElementById("army-spend-purpose").value.trim();
-    if (!amount || amount < 1 || !purpose) {
-        return armyNotice("Enter an amount and purpose.", true);
-    }
-    if (!confirm("Spend " + amount + " Army Tokens?")) return;
-    try {
-        await armyRequest("/api/v1/armies/spend", "POST", {amount, purpose});
-        armyNotice("Treasury spending completed.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Spending failed.", true);
-    }
-}
-
-async function armyDistribute() {
-    const player_id = Number(document.getElementById("army-distribute-player").value);
-    const amount = Number(document.getElementById("army-distribute-amount").value);
-    if (!player_id || !amount || amount < 1) {
-        return armyNotice("Enter a valid Player ID and amount.", true);
-    }
-    if (!confirm("Distribute " + amount + " Army Tokens to player " + player_id + "?")) return;
-    try {
-        await armyRequest("/api/v1/armies/distribute", "POST", {player_id, amount});
-        armyNotice("Tokens distributed.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Distribution failed.", true);
-    }
-}
-
-async function armyProposalAction(id, action) {
-    if (!confirm(action === "approve" ? "Approve this proposal?" : "Reject this proposal?")) return;
-    try {
-        await armyRequest("/api/v1/armies/proposals/" + id + "/" + action, "POST", {});
-        armyNotice("Proposal " + action + "d.");
-        await loadArmy();
-    } catch (err) {
-        armyNotice(err.message || "Proposal action failed.", true);
     }
 }
 
@@ -6890,45 +6067,6 @@ async function armyLoadRaidHistory() {
     }
 }
 
-async function armyLoadChat() {
-    const el = document.getElementById("army-chat-messages");
-    if (!el) return;
-    el.innerHTML = '<div class="army-empty">Loading chat...</div>';
-
-    try {
-        const data = await armyRequest("/api/v1/armies/chat");
-        const messages = armyGet(data, ["messages", "chat"], []);
-        if (!Array.isArray(messages) || !messages.length) {
-            el.innerHTML = '<div class="army-empty">No messages yet. Start the conversation!</div>';
-            return;
-        }
-        el.innerHTML = messages.map(m => `
-          <div class="army-message">
-            <strong>${armyEscape(armyGet(m, ["username", "name"], "Player"))}</strong>
-            <div>${armyEscape(armyGet(m, ["message", "content"], ""))}</div>
-            <div class="army-small">${armyEscape(armyGet(m, ["created_at", "time"], ""))}</div>
-          </div>`).join("");
-    } catch (err) {
-        el.innerHTML = '<div class="army-notice army-error">' +
-            armyEscape(err.message || "Could not load chat.") + '</div>';
-    }
-}
-
-async function armySendChat() {
-    const input = document.getElementById("army-chat-input");
-    const message = input.value.trim();
-    if (!message) return;
-    if (message.length > 300) return armyNotice("Messages are limited to 300 characters.", true);
-
-    try {
-        await armyRequest("/api/v1/armies/chat", "POST", {message});
-        input.value = "";
-        await armyLoadChat();
-    } catch (err) {
-        armyNotice(err.message || "Could not send message.", true);
-    }
-}
-
 """
 
 # ============================================================
@@ -7006,7 +6144,7 @@ V2_ACHIEVEMENTS = (
     ("raid_10", "Raids", "Raider II", "Win 10 Army raids.", 10, 100, "Battle Veteran"),
     ("raid_50", "Raids", "Raider III", "Win 50 Army raids.", 50, 250, "Raid Champion"),
     ("raid_level10", "Raids", "Ultimate Raid", "Win a level 10 raid.", 1, 150, "Conqueror"),
-    ("army_join", "Army", "United", "Join or create an Army.", 1, 50, "Ally"),
+    ("army_join", "Army", "United", "Lead your own Army.", 1, 50, "Ally"),
     ("army_silver", "Army", "Silver Standard", "Be a member of a Silver or Gold Army.", 1, 100, "Silver Guard"),
     ("army_gold", "Army", "Golden Standard", "Be a member of a Gold Army.", 1, 200, "Gold Guard"),
     ("earth", "Worlds", "Earthbound", "Unlock Earth by collecting Cybertron's entire catalogue.", 1, 200, "Explorer"),
@@ -7590,9 +6728,11 @@ def v2_boss_view(con, row, member, pid, now):
             combat["boss_hp"] = 0
     history = con.execute("""
         SELECT id,cycle,boss,status,started_at,ended_at,boss_hp,combatants
-        FROM v2_army_bosses WHERE army_id=%s AND status IN ('victory','defeat')
+        FROM v2_army_bosses WHERE (army_id=%s OR id IN (
+            SELECT battle_id FROM v2_boss_participation WHERE player_id=%s))
+            AND status IN ('victory','defeat')
         ORDER BY id DESC LIMIT 10
-    """, (member["army_id"],)).fetchall()
+    """, (member["army_id"],pid)).fetchall()
     summaries = []
     for h in history:
         summaries.append({"name": h["boss"]["name"], "cycle": h["cycle"], "status": h["status"],
@@ -7641,7 +6781,13 @@ def v2_get_boss(player=Depends(current_player)):
     with db() as con:
         member = require_army(con, player["id"], lock=True)
         now = time.time()
-        row = v2_boss_current(con, member["army_id"], now)
+        pending = con.execute("""SELECT b.* FROM v2_army_bosses b JOIN v2_boss_participation p
+            ON p.battle_id=b.id WHERE p.player_id=%s AND b.status='running'
+            AND b.army_id<>%s FOR UPDATE OF b""",(player["id"],member["army_id"])).fetchone()
+        if pending:
+            row = v2_finish_boss(con,pending,now)
+        else:
+            row = v2_boss_current(con, member["army_id"], now)
         return v2_boss_view(con, row, member, player["id"], now)
 
 
@@ -7701,7 +6847,10 @@ def v2_start_boss(data: V2BossStart, player=Depends(current_player)):
             combatants.extend(v2_boss_bot(name, pid, t["username"], i, row["boss"]) for i,name in enumerate(t["team"]))
             v2_save_progress(con, pid, {"boss_join": 1})
         if not combatants:
-            raise HTTPException(400, "No eligible teams. Members must submit five Transformers they still own.")
+            raise HTTPException(400, "Submit five owned Transformers to start an eligible team.")
+        for r in ai_roster(con,member["army_id"]):
+            for i,name in enumerate(r["squad"][-5:]):
+                combatants.append(v2_boss_bot(name,-r["id"],"AI · "+r["callsign"],i,row["boss"]))
         con.execute("""
             UPDATE v2_army_bosses SET status='running', started_at=%s, combatants=%s WHERE id=%s
         """, (now, Jsonb(combatants), row["id"]))
@@ -7945,3 +7094,276 @@ def v22_summary(items, ledger):
                "copies": sum(counts.get(n, 0) for n in pool)} for r, pool in BOTS.items()]
     return {"total": sum(counts.values()), "unique": len(names), "size": len(V22_CATALOGUE),
             "rarity": rarity, "sets": sets, "earned": sum(paid.values())}
+
+
+# V2.6. A command always belongs to one player. Recruits never acquire player IDs.
+BADGES = ("Star", "Shield", "Bolt", "Crown")
+COLORS = ("Ice", "Amber", "Mint", "Violet")
+SPECIALTIES = ("Raider", "Defender", "Strategist", "Support", "Collector")
+GRADES = ("Soldier", "Officer", "Commander")
+
+
+def new_command(con, pid, source=None, share=0):
+    src = source or {}
+    row = con.execute("""
+        INSERT INTO armies(name,creator_id,rank,capacity,raid_slots,generator_level,treasury,merchant_stock,merchant_refreshed)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+    """, (f"Command #{pid}", pid, src.get("rank","Bronze"), src.get("capacity",5),
+          src.get("raid_slots",1), src.get("generator_level",0), share,
+          Jsonb(src.get("merchant_stock",[])), src.get("merchant_refreshed",0))).fetchone()
+    aid = row["id"]
+    if source:
+        con.execute("UPDATE army_members SET army_id=%s,role='Leader' WHERE player_id=%s", (aid,pid))
+        con.execute("""INSERT INTO command_origins(player_id,former_army,former_role,share)
+                       VALUES (%s,%s,%s,%s)""",(pid,src["id"],src["role"],share))
+        # Carry unstarted boss submissions forward. Running encounters finish once
+        # on their original ledger, including their original participation checks.
+        for old in con.execute("""SELECT b.cycle,b.boss,t.team FROM v2_army_bosses b
+            JOIN v2_boss_teams t ON t.battle_id=b.id WHERE b.army_id=%s
+            AND t.player_id=%s AND b.status='preparing'""",(src["id"],pid)).fetchall():
+            battle = con.execute("""INSERT INTO v2_army_bosses(army_id,cycle,boss)
+                  VALUES (%s,%s,%s) RETURNING id""",(aid,old["cycle"],Jsonb(old["boss"]))).fetchone()
+            con.execute("INSERT INTO v2_boss_teams VALUES (%s,%s,%s)",(battle["id"],pid,Jsonb(old["team"])))
+    else:
+        con.execute("INSERT INTO army_members(army_id,player_id,role) VALUES (%s,%s,'Leader')",(aid,pid))
+    return aid
+
+
+@app.on_event("startup")
+def command_migration():
+    with db() as con:
+        con.execute("SELECT pg_advisory_xact_lock(260001)")
+        first = con.execute("""INSERT INTO app_migrations(migration_key) VALUES ('v26_commands')
+                  ON CONFLICT DO NOTHING RETURNING migration_key""").fetchone()
+        if first:
+            con.execute("""
+                LOCK TABLE players,armies,army_members,army_raid_battles IN ACCESS EXCLUSIVE MODE;
+                ALTER TABLE armies ADD COLUMN retired BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN badge TEXT NOT NULL DEFAULT 'Shield', ADD COLUMN tint TEXT NOT NULL DEFAULT 'Ice',
+                  ADD UNIQUE(id,creator_id);
+                CREATE TABLE command_origins(
+                    player_id INTEGER PRIMARY KEY REFERENCES players(id), former_army INTEGER REFERENCES armies(id),
+                    former_role TEXT NOT NULL,share INTEGER NOT NULL CHECK(share>=0));
+                CREATE TABLE command_ai(
+                    id SERIAL PRIMARY KEY, army_id INTEGER NOT NULL REFERENCES armies(id),
+                    callsign TEXT NOT NULL, specialty TEXT NOT NULL, grade INTEGER NOT NULL DEFAULT -1,
+                    level INTEGER NOT NULL, squad JSONB NOT NULL, last_run DOUBLE PRECISION NOT NULL DEFAULT 0,
+                    sorties INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0,
+                    earned BIGINT NOT NULL DEFAULT 0, report TEXT NOT NULL DEFAULT '',
+                    UNIQUE(army_id,callsign), CHECK(grade BETWEEN -1 AND 2));
+                CREATE TABLE alliances(
+                    id SERIAL PRIMARY KEY, sender INTEGER NOT NULL REFERENCES armies(id),
+                    recipient INTEGER NOT NULL REFERENCES armies(id), status TEXT NOT NULL DEFAULT 'pending',
+                    CHECK(sender<>recipient));
+                CREATE UNIQUE INDEX alliance_pair ON alliances(least(sender,recipient),greatest(sender,recipient))
+                  WHERE status IN ('active','pending');
+                CREATE TABLE alliance_chat(id BIGSERIAL PRIMARY KEY, link INTEGER NOT NULL REFERENCES alliances(id),
+                    author INTEGER REFERENCES armies(id),message TEXT NOT NULL, sent TIMESTAMPTZ DEFAULT now());
+                CREATE TABLE alliance_front(link INTEGER REFERENCES alliances(id), cycle TEXT, army INTEGER REFERENCES armies(id),
+                    damage INTEGER NOT NULL, PRIMARY KEY(link,cycle,army));
+                CREATE TABLE alliance_prizes(army INTEGER REFERENCES armies(id), cycle TEXT,
+                    link INTEGER REFERENCES alliances(id), PRIMARY KEY(army,cycle));
+            """)
+            # Change only the membership FK. Active battles follow their owners.
+            fk = con.execute("""SELECT conname FROM pg_constraint WHERE conrelid='army_raid_battles'::regclass
+                AND confrelid='army_members'::regclass AND contype='f'""").fetchone()
+            if fk:
+                from psycopg import sql
+                con.execute(sql.SQL("ALTER TABLE army_raid_battles DROP CONSTRAINT {}").format(sql.Identifier(fk["conname"])))
+            con.execute("""ALTER TABLE army_raid_battles ADD FOREIGN KEY(army_id,player_id)
+                         REFERENCES army_members(army_id,player_id) ON UPDATE CASCADE ON DELETE CASCADE""")
+            old = con.execute("""SELECT a.*,m.player_id,m.role FROM armies a JOIN army_members m ON a.id=m.army_id
+                                 ORDER BY a.id,(m.role='Leader') DESC,m.player_id""").fetchall()
+            groups = {}
+            for r in old:
+                groups.setdefault(r["id"],[]).append(r)
+            con.execute("UPDATE armies SET retired=true")
+            for former,rows in groups.items():
+                base,extra = divmod(rows[0]["treasury"],len(rows))
+                for i,r in enumerate(rows):
+                    new_command(con,r["player_id"],r,base+(extra if i==0 else 0))
+                con.execute("UPDATE armies SET treasury=0 WHERE id=%s",(former,))
+            con.execute("""
+                CREATE UNIQUE INDEX command_one_owner ON armies(creator_id) WHERE NOT retired;
+                ALTER TABLE army_members ADD UNIQUE(army_id), ADD CHECK(role='Leader'),
+                    ADD FOREIGN KEY(army_id,player_id) REFERENCES armies(id,creator_id);
+            """)
+        for p in con.execute("""SELECT p.id FROM players p LEFT JOIN army_members m ON p.id=m.player_id
+                              WHERE m.player_id IS NULL ORDER BY p.id FOR UPDATE OF p""").fetchall():
+            new_command(con,p["id"])
+
+
+def ai_roster(con, aid, active=True):
+    return con.execute("""SELECT * FROM command_ai WHERE army_id=%s AND (grade>=0 OR %s)
+                          ORDER BY grade DESC,level DESC,id""",(aid,not active)).fetchall()
+
+
+def recruit(con, member):
+    aid = member["army_id"]
+    rows = ai_roster(con,aid,False)
+    used = {x["callsign"] for x in rows}
+    tier = ARMY_RANKS.index(member["rank"])
+    for _ in range(3-sum(x["grade"]<0 for x in rows)):
+        name = random.choice([n for prefix in ("Beacon","Comet","Delta","Echo","Falcon","Glint","Kite","Nova",
+            "Orion","Pulse","Quartz","Rook","Slate","Talon","Vector","Zenith") for n in [prefix+str(i) for i in range(10,20)]
+            if n not in used])
+        used.add(name)
+        pool = [b for k in list(BOTS)[:3+tier] for b in BOTS[k]]
+        con.execute("""INSERT INTO command_ai(army_id,callsign,specialty,level,squad)
+                       VALUES (%s,%s,%s,%s,%s)""",(aid,name,random.choice(SPECIALTIES),
+                       random.randint(1,3)+tier*3,Jsonb(random.sample(pool,5))))
+
+
+def ai_interval(r):
+    return 1800 if r["specialty"]=="Raider" else 3600
+
+
+def settle_recruits(con, member):
+    # Caller holds the Army row lock. Resolve up to 12h away, never mint player rewards.
+    now = time.time()
+    total = 0
+    for r in ai_roster(con, member["army_id"]):
+        interval = ai_interval(r)
+        due = int((now-r["last_run"])//interval)
+        if due<1:
+            continue
+        runs = min(due,43200//interval)
+        level = min(15,r["level"]+r["grade"])
+        battle = new_raid_battle(level,r["squad"][-5:])
+        for i,bot in enumerate(battle["bots"]):
+            if r["specialty"]=="Defender":
+                bot["hp"]=bot["max_hp"]=round(bot["max_hp"]*1.3)
+            if r["specialty"]=="Strategist":
+                bot["damage"]*=1.2
+            raid_battle_action(battle,"deploy",i,0)
+        advance_raid_battle(battle,battle["last_tick"]+91)
+        won = battle["status"]=="victory"
+        gain = runs*(5+level*2+r["grade"]*3+(6 if r["specialty"]=="Support" else 0)) if won else 0
+        wins = runs if won else 0
+        squad = r["squad"]
+        if r["specialty"]=="Collector" and wins and len(squad)<10:
+            squad = squad+[random.choice([b for b in PROFILE_STATS if b not in squad])]
+        con.execute("""UPDATE command_ai SET last_run=%s,sorties=sorties+%s,wins=wins+%s,
+            earned=earned+%s,level=least(15,level+((wins+%s)/5-wins/5)),report=%s,squad=%s WHERE id=%s""",
+            (r["last_run"]+due*interval,runs,wins,gain,wins,
+             f"Level {level} · {wins}/{runs} wins · +{gain} Treasury Tokens",Jsonb(squad),r["id"]))
+        total += gain
+    if total:
+        con.execute("UPDATE armies SET treasury=treasury+%s WHERE id=%s",(total,member["army_id"]))
+        member["treasury"]+=total
+
+
+class CommandAction(BaseModel):
+    action: str
+    target: int = 0
+    text: str = Field(default="",max_length=300)
+    badge: str = "Shield"
+    tint: str = "Ice"
+
+
+@app.post("/api/v1/armies/command")
+def command_action(data: CommandAction, player=Depends(current_player)):
+    with db() as con:
+        m = require_army(con,player["id"],lock=True)
+        require_army_leader(m)
+        aid = m["army_id"]
+        settle_recruits(con,m)
+        action = data.action
+        if action=="customise":
+            name = data.text.strip()
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{2,23}",name) and name!=m["name"]:
+                raise HTTPException(400,"Use 3–24 letters, numbers, spaces, hyphens or underscores.")
+            if data.badge not in BADGES or data.tint not in COLORS:
+                raise HTTPException(400,"Choose a listed emblem and colour.")
+            con.execute("SELECT pg_advisory_xact_lock(hashtext(lower(%s)))",(name,))
+            if con.execute("SELECT id FROM armies WHERE lower(name)=lower(%s) AND id<>%s",(name,aid)).fetchone():
+                raise HTTPException(409,"That Army name is reserved.")
+            con.execute("UPDATE armies SET name=%s,badge=%s,tint=%s WHERE id=%s",(name,data.badge,data.tint,aid))
+        elif action in ("accept","reject","dismiss","promote","demote"):
+            r = con.execute("SELECT * FROM command_ai WHERE id=%s AND army_id=%s FOR UPDATE",(data.target,aid)).fetchone()
+            if not r or (r["grade"]<0)!=(action in ("accept","reject")):
+                raise HTTPException(409,"Roster changed. Refresh and try again.")
+            if action in ("reject","dismiss"):
+                con.execute("DELETE FROM command_ai WHERE id=%s",(r["id"],))
+            elif action=="accept":
+                if army_member_count(con,aid)>=m["capacity"]:
+                    raise HTTPException(409,"No open positions. Upgrade capacity first.")
+                con.execute("UPDATE command_ai SET grade=0,last_run=%s WHERE id=%s",(time.time(),r["id"]))
+            else:
+                grade = r["grade"]+(1 if action=="promote" else -1)
+                if grade not in range(3):
+                    raise HTTPException(400,"Invalid rank.")
+                con.execute("UPDATE command_ai SET grade=%s WHERE id=%s",(grade,r["id"]))
+            recruit(con,m)
+        else:
+            alliance_action(con,m,data)
+    return {"message":"Command updated."}
+
+
+def alliance_hits(con, aid, level):
+    # Called only from the once-per-battle victory path. Keep both sides independent.
+    con.execute("""INSERT INTO alliance_front(link,cycle,army,damage)
+        SELECT id,%s,%s,%s FROM alliances WHERE %s IN (sender,recipient) AND status='active' ORDER BY id
+        ON CONFLICT(link,cycle,army) DO UPDATE SET damage=least(100,alliance_front.damage+excluded.damage)""",
+        (v2_boss_cycle(),aid,level,aid))
+
+
+def alliance_action(con,m,data):
+    aid = m["army_id"]
+    action = data.action
+    if action=="invite":
+        if aid==data.target or not con.execute("""SELECT id FROM armies WHERE id=%s AND NOT retired""",(data.target,)).fetchone():
+            raise HTTPException(400,"Choose another active Army.")
+        if not con.execute("""INSERT INTO alliances(sender,recipient) VALUES (%s,%s)
+            ON CONFLICT DO NOTHING RETURNING id""",(aid,data.target)).fetchone():
+            raise HTTPException(409,"This invitation or Alliance already exists.")
+        return
+    a = con.execute("""SELECT * FROM alliances WHERE id=%s AND %s IN (sender,recipient)
+                    AND status IN ('active','pending') FOR UPDATE""",(data.target,aid)).fetchone()
+    if not a:
+        raise HTTPException(404,"Alliance unavailable.")
+    if action=="end":
+        con.execute("UPDATE alliances SET status='closed' WHERE id=%s",(a["id"],))
+    elif action=="ally" and a["status"]=="pending" and a["recipient"]==aid:
+        con.execute("UPDATE alliances SET status='active' WHERE id=%s",(a["id"],))
+    elif a["status"]=="active" and action=="chat" and data.text.strip():
+        con.execute("INSERT INTO alliance_chat(link,author,message) VALUES (%s,%s,%s)",(a["id"],aid,data.text.strip()))
+    elif a["status"]=="active" and action=="claim":
+        cycle = v2_boss_cycle()
+        done = con.execute("""SELECT sum(damage) AS total FROM alliance_front WHERE link=%s AND cycle=%s""",
+                           (a["id"],cycle)).fetchone()["total"]
+        if (done or 0)<200 or not con.execute("""INSERT INTO alliance_prizes(army,cycle,link)
+            VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING army""",(aid,cycle,a["id"])).fetchone():
+            raise HTTPException(409,"Both sides must finish. Only one reward per Army each week.")
+        con.execute("UPDATE armies SET treasury=treasury+500 WHERE id=%s",(aid,))
+    else:
+        raise HTTPException(403,"This action is unavailable.")
+
+
+def command_view(con,m):
+    aid = m["army_id"]
+    cycle = v2_boss_cycle()
+    links = con.execute("""SELECT a.id,a.status,a.recipient=%s AS incoming,b.name,b.id AS other,p.username,
+        coalesce(f.damage,0) AS mine,coalesce(g.damage,0) AS theirs
+        FROM alliances a JOIN armies b ON b.id=CASE WHEN a.sender=%s THEN a.recipient ELSE a.sender END
+        JOIN players p ON p.id=b.creator_id
+        LEFT JOIN alliance_front f ON f.link=a.id AND f.cycle=%s AND f.army=%s
+        LEFT JOIN alliance_front g ON g.link=a.id AND g.cycle=%s AND g.army=b.id
+        WHERE %s IN (a.sender,a.recipient) AND a.status IN ('active','pending') ORDER BY a.id""",
+        (aid,aid,cycle,aid,cycle,aid)).fetchall()
+    for link in links:
+        if link["status"]=="active":
+            link["messages"] = con.execute("""SELECT p.username,c.message FROM alliance_chat c
+                 JOIN armies a ON a.id=c.author JOIN players p ON p.id=a.creator_id
+                 WHERE c.link=%s ORDER BY c.id DESC LIMIT 40""",(link["id"],)).fetchall()[::-1]
+    others = con.execute("""SELECT a.id,a.name,p.username,a.rank FROM armies a JOIN players p ON p.id=a.creator_id
+        WHERE NOT retired AND a.id<>%s AND NOT EXISTS (SELECT 1 FROM alliances l
+        WHERE %s IN (l.sender,l.recipient) AND a.id IN (l.sender,l.recipient)
+        AND l.status IN ('pending','active')) ORDER BY lower(a.name)""",(aid,aid)).fetchall()
+    claimed = con.execute("SELECT 1 FROM alliance_prizes WHERE army=%s AND cycle=%s",(aid,cycle)).fetchone()
+    roster = ai_roster(con,aid,False)
+    for r in roster:
+        r["next"] = max(0,round((r["last_run"]+ai_interval(r)-time.time())/60))
+        r["role"] = GRADES[r["grade"]] if r["grade"]>=0 else "Applicant"
+    return {"ai":roster,"links":links,"others":others,"cycle":cycle,"claimed":bool(claimed),
+            "badge":m["badge"],"tint":m["tint"],"badges":BADGES,"colors":COLORS}
