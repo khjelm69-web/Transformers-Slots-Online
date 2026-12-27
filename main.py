@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.8
+# TRANSFORMERS SLOTS ONLINE V2.9
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -2062,7 +2062,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.8</span></h1>
+<h1>Transformers Slots <span class="version">v2.9</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2186,6 +2186,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.9 · Army Bases</h3><p>Open Armies to build your own 10×10 base. Tap Headquarters to manage your Army, build facilities to unlock features and launch raids immediately. Fill all available building plots before expanding. Each rank unlocks one more expansion, up to 26×26 at Prime.</p></div>
     <div class="card"><h3>UPDATE 2.8 · The Boss Update</h3><p>Fight with up to eight Transformers and your AI recruits. Invite allies, take on eight difficulties and join the weekly World Boss. Spend Boss Tokens at the Boss Shop. Find five rotating Transformers and new supplies at the Merchant.</p><p>Optional 30-day sign-in and account deletion are now available.</p></div>
     <div class="card"><h3>UPDATE 2.7 · Army Wars</h3><p>Challenge other commanders in three lanes, reinforce allies and climb the trophy leaderboard. Train recruits to level 30, scout elite applicants and advance from Gold to Prime.</p></div>
     <div class="card"><h3>UPDATE 2.6 · Army Command</h3><p>Lead your own Army. Recruit AI squads, promote your officers and join weekly operations with allied players. Former members keep their upgrades and receive a share of their old Treasury.</p></div>
@@ -2370,7 +2371,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.8</footer>
+<footer>Transformers Slots Online • V2.9</footer>
 
 
 <script>
@@ -4357,7 +4358,7 @@ def army_member(con, player_id, lock=False):
             m.player_id,
             m.role,
             a.name,
-            a.creator_id, a.badge, a.tint,
+            a.creator_id, a.badge, a.tint, a.base_layout, a.base_revision, a.base_expansions,
             a.treasury,
             a.rank,
             a.capacity,
@@ -4552,10 +4553,11 @@ def army_me(player=Depends(current_player)):
             if not army_member(con,player["id"]):
                 new_command(con,player["id"])
             member = require_army(con,player["id"],lock=True)
-        settle_recruits(con,member)
-        recruit(con,member)
+        if "members" in member["base_layout"]:
+            settle_recruits(con,member)
+            recruit(con,member)
         command = command_view(con,member)
-        stock = refresh_army_merchant(con, member)
+        stock = refresh_army_merchant(con, member) if "merchant" in member["base_layout"] else []
         raid_roster = get_collection(con, player["id"])
 
         members = con.execute("""
@@ -4596,6 +4598,7 @@ def army_me(player=Depends(current_player)):
             ),
             "merchant_stock": stock,
             "members": members,
+            "base":base_view(member),
             "command": command
         },
         "matrix_cores": token_row["matrix_cores"], "core_version": token_row["core_version"],
@@ -4643,6 +4646,7 @@ def upgrade_army(
         treasury = member["treasury"]
 
         if upgrade == "capacity":
+            need_building(member,"members")
 
             count = army_member_count(con, army_id)
 
@@ -4699,6 +4703,7 @@ def upgrade_army(
             }
 
         elif upgrade == "generator":
+            need_building(member,"generator")
 
             if member["generator_level"] >= ARMY_GENERATOR_MAX_LEVEL:
                 raise HTTPException(400, "The Energon Generator is already at maximum level.")
@@ -4783,6 +4788,7 @@ def claim_generator_bonus(player=Depends(current_player)):
     with db() as con:
 
         member = require_army(con, player["id"], lock=True)
+        need_building(member,"generator")
 
         if member["generator_level"] <= 0:
             raise HTTPException(400, "Your army does not have an Energon Generator.")
@@ -4837,6 +4843,7 @@ def get_army_merchant(player=Depends(current_player)):
     with db() as con:
 
         member = require_army(con, player["id"], lock=True)
+        need_building(member,"merchant")
         stock = refresh_army_merchant(con, member)
 
         period = merchant_period(con,member["army_id"])
@@ -4872,6 +4879,7 @@ def buy_army_merchant_item(
     with db() as con:
 
         member = require_army(con, player["id"], lock=True)
+        need_building(member,"merchant")
         if data.payment == "treasury":
             require_army_spender(member)
         stock = refresh_army_merchant(con, member)
@@ -4961,6 +4969,7 @@ def exchange_cores(data: CoreExchange, player=Depends(current_player)):
         raise HTTPException(400, "Choose personal Army Tokens or Energon.")
     # A stale or replayed click cannot consume a second set, even with 6+ cores.
     with db() as con:
+        need_building(require_army(con,player["id"],lock=True),"lab")
         result = con.execute("""
             UPDATE players SET matrix_cores=matrix_cores-3, core_version=core_version+1,
                 army_tokens=army_tokens+%s, energon=energon+%s
@@ -5273,6 +5282,77 @@ def army_raid_history(player=Depends(current_player)):
 
 ARMY_CSS = r"""
 
+#page-armies{background:#0a1828;border-color:#29445e;padding:clamp(9px,1.8vw,18px)}
+.b29Top,.b29Title,.b29Wallet,.b29Sub,.b29Bar,.b29Heading,.b29Inline,.b29Steps{display:flex;align-items:center;gap:10px}
+.b29Top,.b29Sub,.b29Heading{justify-content:space-between}
+.b29Top{flex-wrap:wrap;margin:0 0 16px}
+.b29Title{min-width:0}
+.b29Title div:last-child{min-width:0}
+.b29Title small{font-weight:bold;font-size:10px;letter-spacing:2px;color:#82dce8}
+#page-armies .b29Title h2{font-size:clamp(18px,2.6vw,26px);margin:3px 0 0;color:#edf7ff;overflow-wrap:anywhere}
+.b29Badge{flex:none;width:48px;height:53px;display:grid;place-items:center;color:var(--accent);font-size:27px;clip-path:polygon(0 0,100% 0,100% 75%,50% 100%,0 75%);background:linear-gradient(145deg,#32516b,#15293b);box-shadow:inset 0 2px var(--accent)}
+.b29Wallet{gap:18px}
+.b29Wallet div{font-size:12px;color:#9cb6cf}
+.b29Wallet strong{display:block;font-size:16px;margin-top:4px;color:#fff2c6}
+.b29Wallet div:last-child strong{color:#ccaaff}
+.b29Sub{margin-bottom:15px;flex-wrap:wrap;color:#80cfff}
+.b29Sub[hidden]{display:none}
+.b29Shell{display:grid;grid-template-columns:minmax(0,1fr) 275px;gap:14px;align-items:start}
+.b29Bar{margin-bottom:10px;gap:6px}
+.b29Bar button,.b29Steps button,.b29Inline button,.b29Alt,.b29Heading button,.b29Zoom button{background:#172c42;color:#c7e5ff;border:1px solid #34516a;border-radius:8px;font-size:14px;padding:9px 12px;min-height:42px}
+.b29Bar button{flex:1 0 auto}
+.b29Bar .b29Active,.b29Bar button:hover,.b29Steps button:hover,.b29Alt:hover{background:#254362;color:#a1efff;border-color:#6ddff6}
+.b29Bar .b29Go,.b29Commit{background:#ffbf59;color:#171d27;border:1px solid #ffda83}
+.b29Bar .b29Go:hover,.b29Commit:hover{background:#ffda87;color:#101822}
+.b29Deck{position:relative;isolation:isolate;overflow:hidden;border:1px solid #28516d;border-radius:14px;background:radial-gradient(ellipse at center,#17455a 0%,#0b2439 53%,#071424 87%)}
+.b29Deck:before{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background-image:radial-gradient(#91dbee59 1px,transparent 1px),radial-gradient(#4497b550 .85px,transparent 1px);background-size:67px 49px,37px 31px;background-position:21px 8px,3px 2px}
+#b29-stage,#b29-tools{min-width:0;scroll-margin-top:10px}
+#b29-view{overflow:auto;aspect-ratio:1.37;display:block;scrollbar-width:thin;scrollbar-color:#426781 #0c1b2b}
+#b29-map{display:block;width:100%;min-height:100%;max-width:none;filter:drop-shadow(0px 9px 9px #010a167d);touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+.b29Tiles use,.b29Block{cursor:pointer}
+.b29Tiles use:hover{fill:#39637a}
+.b29Block:hover,.b29Block:focus-visible{filter:brightness(1.3);outline:none}
+.b29Block:hover polygon:first-of-type,.b29Block:focus-visible polygon:first-of-type{stroke:white;stroke-width:3}
+.b29Placing .b29Block{pointer-events:none;opacity:.45}
+.b29Placing .b29Tiles use{cursor:crosshair}
+.b29Zoom,.b29Limit,.b29Data{position:absolute;z-index:3;display:flex;align-items:center;gap:6px;left:12px;bottom:12px;color:#b1d2ea;font-size:12px;pointer-events:none;background:#091625cd;padding:5px;border-radius:6px}
+.b29Zoom{left:auto;right:10px;bottom:9px;pointer-events:auto;gap:3px;padding:0}
+.b29Zoom button{font-size:14px;min-height:34px;min-width:34px;line-height:1;padding:7px}
+.b29Data{top:12px;bottom:auto;flex-wrap:wrap}
+.b29Data span:first-child{color:#79e6f7;font-weight:bold}
+#b29-tools{background:linear-gradient(140deg,#172e45,#0f1f32);border-radius:14px;border:1px solid #2a4963;padding:14px}
+.b29Heading h3{margin:0;color:#f7fbff;font-size:18px}
+.b29Heading button{font-size:19px;min-height:32px;min-width:34px;padding:4px}
+#b29-tools p{font-size:13px;color:#b0cbdf;line-height:1.45;margin:10px 0 12px}
+.b29List{display:flex;flex-direction:column;gap:7px;max-height:356px;overflow:auto;scrollbar-width:thin}
+.b29Entry{display:flex;flex-shrink:0;padding:10px;text-align:left;justify-content:space-between;align-items:center;gap:6px;min-width:0;background:#0d2033;border:1px solid #2e4961;border-left:3px solid var(--hue);font-size:14px;line-height:1.3}
+.b29Entry:disabled{opacity:.56;cursor:default}.b29Entry i{font-style:normal;color:var(--hue);font-size:20px}
+.b29Entry small{display:block;font-weight:normal;color:#abc1d6;font-size:12px;margin-top:3px}
+.b29Entry:hover{background:#16344d;border-color:var(--hue)}
+.b29Commit,.b29Alt{width:100%;margin-top:12px}
+.b29Read{font-size:14px;padding:10px 7px;color:#fff0bd;background:#0b1e32;border-radius:8px;text-align:center}
+.b29Steps button,.b29Inline button{flex:1}
+.b29Steps,.b29Inline{margin-top:10px}
+.b29Steps button{font-size:18px}
+#b29-tools select{margin:5px 0 0;font-size:14px;padding:9px}
+@media(max-width:760px){
+    .b29Shell{grid-template-columns:minmax(0,1fr);gap:10px}
+    .b29Wallet{width:100%;justify-content:space-between;gap:4px}
+    .b29Wallet strong{font-size:14px}
+    .b29Top{gap:12px;margin:3px 4px 12px}
+    .b29Bar button{padding:8px 4px;font-size:13px}
+    .b29Bar{gap:4px}
+    #b29-view{aspect-ratio:1.16}
+    .b29Data{top:4px;left:6px}
+    .b29Limit{left:5px;bottom:8px}
+    .b29Zoom{right:6px;bottom:6px}
+    #b29-tools{padding:11px}
+    .b29Sub b{display:none}
+    .b29List{max-height:none}
+}
+
+
+
 .remember28{display:flex;gap:10px;align-items:center;cursor:pointer;margin:16px 0}
 .remember28 input{width:18px;height:18px;margin:0;accent-color:#67dbff}
 #deleteDialog{width:min(410px,93vw);padding:22px;border:1px solid #a24c5c;background:#101c2e;color:#ecf4ff;border-radius:15px}
@@ -5525,14 +5605,6 @@ button.danger28{background:#a82c41;color:#fff;border:1px solid #f56976}
 ARMY_HTML = r"""
 <section id="page-armies" class="panel">
   <div class="army-wrap">
-    <div class="army-header">
-      <h2>⚔️ Armies</h2>
-      <div class="army-muted">Recruit AI squads. Lead your Army. Team up with allied commanders.</div>
-      <div class="army-actions">
-        <button class="army-btn" onclick="loadArmy()">↻ Refresh</button>
-      </div>
-    </div>
-
     <div id="army-notice" class="army-notice" style="display:none;"></div>
     <div id="army-content">
       <div class="army-card">
@@ -5549,7 +5621,8 @@ ARMY_JS = r"""
 // ============================================================
 
 let armyData = null;
-let armyCurrentTab = "overview";
+let armyCurrentTab = "base";
+let armyLoadVersion=0;
 let armyRaidSelection = null;
 
 function rememberArmyRaidSelection() {
@@ -5638,14 +5711,16 @@ async function armyRun(path, method="GET", body=null) {
 }
 
 async function loadArmy() {
+    const version=++armyLoadVersion;
     const content = document.getElementById("army-content");
     if (!content) return;
 
     content.innerHTML = '<div class="army-card">Loading Army information...</div>';
 
     try {
-        armyData = await armyRequest("/api/v1/armies/me");
-        if (!armyData) armyData = {};
+        const freshArmy=await armyRequest("/api/v1/armies/me");
+        if(version!==armyLoadVersion)return;
+        armyData=freshArmy||{};
 
         renderArmyDashboard();
     } catch (err) {
@@ -5828,9 +5903,9 @@ async function loadSupplies(shop){
          <div class="cmd-grid">${d.goods.filter(x=>x.shop===shop).map(x=>`<div class="cmd-card">
           <h3>${esc(x.title)}</h3><p>${x.price} ${boss?"Boss":"Army"} Tokens</p>
           ${x.sku==="drill"?selector("drill",trainees):""}
-          <div class="army-actions">${x.owned?"Unlocked":boss?button(x.sku,"boss","Buy"):x.sku==="drill"&&!trainees.length?"Accept a recruit below level 30 first.":button(x.sku,"personal","Buy (Personal)")+button(x.sku,"treasury","Buy (Treasury)")}</div>
+          <div class="army-actions">${x.owned?"Unlocked":boss?button(x.sku,"boss","Buy"):x.sku==="drill"&&!trainees.length?"Build Barracks and accept a recruit below level 30 first.":button(x.sku,"personal","Buy (Personal)")+button(x.sku,"treasury","Buy (Treasury)")}</div>
          </div>`).join("")}</div>${boss?`<h3>Elite recruitment · ${d.elite_tickets} tickets</h3><p>Upgrade an applicant to Elite for +25% attack and health. Accept the applicant in AI recruits to add them to your Army.</p>
-         ${d.elite_tickets?(applicants.length?selector("redeem",applicants)+button("redeem","ticket","Use 1 ticket"):"No eligible applicants."):"" }`:""}`;
+         ${d.elite_tickets?(applicants.length?selector("redeem",applicants)+button("redeem","ticket","Use 1 ticket"):"Build Barracks and choose a non-Elite applicant."):"" }`:""}`;
     }catch(err){el.textContent=err.message}
 }
 async function supplyOrder(sku,payment,version,world,button){
@@ -5851,6 +5926,396 @@ async function supplyOrder(sku,payment,version,world,button){
     finally{supplyBusy=false}
 }
 
+
+const map29Hue={hq:"#62dfff",members:"#8af1ba",merchant:"#ffbc68",generator:"#81ffdb",wars:"#ff776b",boss:"#ca93ff",bossShop:"#ff94c7",lab:"#93a7ff",allies:"#f5d977",tower:"#8fddf5",hangar:"#abc1da"};
+const map29Names={hq:"HQ",members:"Barracks",merchant:"Merchant",generator:"Power",wars:"War Room",boss:"Portal",bossShop:"Boss Shop",lab:"Matrix",allies:"Embassy"};
+const map29Point=(i,j,z=0)=>[(i-j)*30,(i+j)*16-z];
+function diamond29(x,y,w){
+    return [[x,y],[x+w,y],[x+w,y+w],[x,y+w]].map(v=>map29Point(...v).join(",")).join(" ");
+}
+function structure29(key,tint){
+    const f=map29Hue[key],G="#536c86",D="#253951",S="#101f33",L="#b9d6e4",A="#fdad47";
+    let a="";
+    const p=map29Point;
+    const poly=(points,fill,line="#091c2b",width=.85)=>a+=`<polygon points="${points.map(q=>q.join(',')).join(' ')}" fill="${fill}" stroke="${line}" stroke-width="${width}" stroke-linejoin="round"/>`;
+    const line=(x,y,u,v,c,w=1)=>a+=`<path d="M${x},${y} L${u},${v}" stroke="${c}" stroke-width="${w}"/>`;
+    const dot=(x,y,r,c)=>a+=`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
+    const ellipse=(x,y,rx,ry,c,s="none",w=1)=>a+=`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${c}" stroke="${s}" stroke-width="${w}"/>`;
+    function box(x,y,w,d,z,h,top=G,left=D,right=S){
+        const i=x-w/2,j=y-d/2;
+        const pt=(u,v,r)=>p(i+w*u,j+d*v,z+h*r);
+        poly([pt(0,1,0),pt(1,1,0),pt(1,1,1),pt(0,1,1)],left);
+        poly([pt(1,1,0),pt(1,0,0),pt(1,0,1),pt(1,1,1)],right);
+        poly([pt(0,0,1),pt(1,0,1),pt(1,1,1),pt(0,1,1)],top);
+        line(...pt(0,0,1),...pt(0,1,1),"#daeeff80");
+    }
+    function mast(x,y,h,flag=false){
+        line(x,y,x,y-h,"#859ab2",2);
+        if(flag)poly([[x,y-h],[x+19,y-h+4],[x+14,y-h+9],[x+19,y-h+13],[x,y-h+10]],tint);
+        dot(x,y-h,3,"#fff0af");dot(x,y-h,6,"#ffd27a32");
+    }
+    const side=({hq:4,boss:3,members:3,wars:3,hangar:3})[key]||2;
+    const w=side-.16;
+    box(0,0,w,w,0,6,"#334c65","#0b2135","#11273a");
+    box(0,0,w-.18,w-.18,6,3,"#48637b","#314156","#1d344a");
+    for(let i of [-1,1]){
+        line(i*w*27,-6,0,w*14.4-6,f,1.5);
+        for(let j=0;j<3;j++)line(i*(11+6*j),w*15-8-j*3,i*(14+6*j),w*15-9-j*3,A,1.8)
+    }
+    if(key==="hq"){
+        box(0,0,3.03,3.03,9,9);
+        for(let i of [-1,1]){
+            const x=i*1.03;
+            box(x,-1,.67,.68,18,30,L,G,D);
+            box(x,-1,.77,.8,48,5,L,f,D);
+            box(x,-1,.59,.6,53,6);
+            if(i<0)mast(...p(x,-1,59),23);
+            box(x,.75,.78,1.47,18,21,L,G,D);
+            for(let k=0;k<4;k++)box(x,.22+.33*k,.58,.20,39,3,D,S,S);
+            line(...p(x-.24,1.5,31),...p(x+.24,1.5,31),tint,3);
+        }
+        box(0,-.15,1.65,1.62,18,29,G,D,S);
+        for(let i=0;i<3;i++){
+            box(0,-.15,1.67,1.63,46+i*8,4,G,tint,"#2679ac");
+            box(0,-.15,1.73,1.69,50+i*8,4,"#839eb5",D,S);
+        }
+        box(0,-.15,1.47,1.45,70,5,L,G,D);
+        box(0,-.15,1.08,1.06,75,5,D);
+        box(0,-.15,.71,.70,80,4,tint,"#277197","#215e84");
+        mast(...p(0,-.15,84),29,true);
+        box(.39,1,.76,.7,17,12,S);
+        for(let j=0;j<5;j++)box(.39,.97+j*.16,.58,.16,8,18-3*j,L,D,S);
+        box(1.20,1,.42,.58,17,25,L,"#d48630","#724622");
+        box(.98,-1,.4,.43,58,6,tint);
+    }else if(key==="members"||key==="hangar"){
+        for(let j=0;j<2;j++){
+            const y=-.69+j*1.19;
+            box(-.19,y,1.9,1.02,9,19,G,"#426574",D);
+            box(-.19,y,1.6,.76,28,7,key==="hangar"?G:"#729789",D,S);
+            for(let i=0;i<5;i++)box(-.86+i*.32,y,.09,.8,35,2,D);
+            box(.8,y,.06,.81,10,14,S,S,S);
+            for(let i=0;i<3;i++)line(...p(.84,y-.37,12+4*i),...p(.84,y+.37,12+4*i),i===2?f:G,1.7);
+        }
+        box(-.94,.93,.55,.66,10,26,L,D,S);mast(...p(-.94,.93,37),17,true);
+        for(let j=0;j<6;j++)box(1.1,-.92+j*.34,.27,.09,9,1,A);
+    }else if(key==="tower"||key==="generator"){
+        for(const i of key==="tower"?[0]:[-1,1]){
+            const x=i*.39;
+            box(x,0,.65,.97,9,9);
+            const [u,v]=p(x,0,18),h=key==="tower"?34:29;
+            if(key==="tower"){
+                for(let dir of [-1,1]){
+                    line(u+12*dir,v,u+4*dir,v-h,G,5);
+                    line(u+10*dir,v-3,u-6*dir,v-h+3,L,2)
+                }
+                box(0,0,.7,.7,h+14,7,L,D,S);mast(u,v-h-4,19);
+            }else{
+                a+=`<rect x="${u-10}" y="${v-h}" width="20" height="${h}" fill="url(#neon29)"/>`;
+                for(let n of [0,5,17,28])ellipse(u,v-n,11,5,"none",S,2);
+                ellipse(u,v-h,11,6,L,D,2);ellipse(u,v-h,7,4,S);ellipse(u,v-h,5,2,f)
+            }
+        }
+    }else if(key==="merchant"||key==="bossShop"){
+        box(-.16,-.15,1.15,1.18,9,19,L,D,S);
+        const c=key==="merchant"?"#de6e37":"#af477f";
+        for(let i=0;i<6;i++){
+            const x=-.91+i*.25;
+            box(x+.125,-.12,.25,1.45,27,5,i%2?c:"#ffe3bb",i%2?c:"#efbc81",c);
+        }
+        box(-.08,-.15,.72,.68,32,3,S);
+        poly([[-10,-40],[0,-47],[10,-40],[0,-33]],f);
+        for(let i=0;i<3;i++)box(.61,-.41+.45*i,.38,.38,9,8+i*2,i===1?f:L,c,D);
+    }else if(key==="boss"||key==="lab"){
+        const portal=key==="boss",r=portal?38:19;
+        box(0,0,1.28,1.28,9,10,G);
+        if(portal){
+            ellipse(0,-48,r+9,r+9,S,D,4);
+            ellipse(0,-48,r,r,"url(#rift29)",f,4);
+            for(let i=0;i<12;i++){
+                const a=i*Math.PI/6;
+                line(40*Math.cos(a),-48+40*Math.sin(a),48*Math.cos(a),-48+48*Math.sin(a),i%3===0?f:G,6);
+            }
+            for(let i=0;i<4;i++)ellipse(0,-48,25-i*5,25-i*5,"none","#f4bbff88");
+            dot(0,-48,5,"#fae0ff");
+            for(let i of [-1,1])box(.6+i*.57,.6-i*.57,.6,.6,9,20,L,G,D);
+        }else{
+            ellipse(0,-20,23,11,S,f,2);
+            for(let i=0;i<3;i++)a+=`<ellipse cx="0" cy="-42" rx="26" ry="10" stroke="${f}" fill="none" stroke-width="1.7" transform="rotate(${i*60} 0 -42)"/>`;
+            poly([[-9,-42],[0,-57],[9,-42],[0,-27]],"#78ebff",L);
+            poly([[0,-57],[9,-42],[0,-27]],"#6f78ea",L);
+        }
+    }else if(key==="wars"){
+        box(0,0,2.2,2.2,9,16,G,"#924449","#592c41");box(0,0,1.58,1.58,25,8,D);
+        for(let i of [-1,1]){
+            box(i*.93,-.7,.56,.85,24,17,L,D,S);mast(...p(i*.93,-.7,41),19);
+        }
+        for(let i=0;i<3;i++)line(2+i*9,-25-i*4,24+i*9,-54-i*4,D,9);
+        ellipse(-9,-43,25,15,G,S,4);ellipse(-9,-47,19,12,S,f,2);dot(-9,-47,6,f);
+        line(-9,-47,-20,-69,L,2);dot(-20,-69,4,f);
+    }else{
+        for(let i of [-1,1]){
+            box(.4*i,0,.52,1.02,9,29,L,G,D);
+            box(.4*i,0,.58,1.08,38,4,f,D,G);
+            mast(...p(.4*i,0,43),17,true);
+        }
+    }
+    return a;
+}
+
+
+
+let baseTool="home",basePick=null,baseZoom=1,baseWallet="treasury",baseBusy=false,baseOwner=null;
+const b29=id=>document.getElementById("b29-"+id);
+const baseKind=k=>k.split("-")[0];
+function baseSpec(k){return armyData.army.base.catalog.find(f=>f.key===baseKind(k))}
+function baseTop(a,d){
+    const cmd=a.command;
+    if(baseOwner!==a.id){baseOwner=a.id;resetBase();armyCurrentTab="base"}
+    return `<div class="b29Top">
+        <div class="b29Title"><div class="b29Badge" style="--accent:${cmdColor[cmd.tint]}">${cmdMark[cmd.badge]}</div>
+        <div><small>ARMY BASE · ${armyEscape(a.rank.toUpperCase())}</small><h2 class="cmd-title">${armyEscape(a.name)}</h2></div></div>
+        <div class="b29Wallet"><div>Personal<strong id="army-personal-total">${armyNumber(d.army_tokens)}</strong></div>
+        <div>Treasury<strong id="army-treasury-total">${armyNumber(a.treasury)} Tokens</strong></div>
+        <div>Boss Tokens<strong id="bossTotal">${armyNumber(d.boss_tokens)}</strong></div></div>
+        </div>
+        <div id="b29-sub" class="b29Sub"><button class="army-btn" onclick="backToBase()">‹ Back to base</button>
+        <b id="b29-section"></b><button class="army-btn" onclick="loadArmy()">Refresh</button></div>
+        <div id="army-panel-base" class="army-panel"></div>`;
+}
+function resetBase(){
+    basePick=null;baseZoom=1;baseTool="home";baseWallet="treasury";
+}
+function openArmyBase(){
+    resetBase();armyCurrentTab="base";loadArmy();
+}
+function backToBase(){
+    if(baseBusy)return;
+    openArmyBase();
+    document.getElementById("page-armies")?.scrollIntoView({block:"start"});
+}
+function facility29(k){
+    if(baseBusy)return;
+    const a=armyData.army;
+    if(!Object.hasOwn(a.base.layout,k))return;
+    if(armyCurrentTab==="base"&&baseTool==="move")return chooseSite(k,true);
+    const kind=baseKind(k);
+    if(kind==="tower")return baseMode("expand");
+    if(kind==="hangar")return showPage("hangars");
+    armyTab(kind==="hq"?"overview":kind);
+    document.getElementById("page-armies").scrollIntoView({block:"start"});
+}
+function baseMode(mode){
+    if(baseBusy)return;
+    basePick=null;baseTool=mode;
+    renderBase();
+    if(innerWidth<=760&&mode!=="home"&&mode!=="move")b29("tools").scrollIntoView({block:"start"});
+}
+function baseValid(x,y){
+    if(!basePick)return false;
+    const b=armyData.army.base,w=baseSpec(basePick.key).size;
+    return x>=0&&y>=0&&x+w<=b.size&&y+w<=b.size&&Object.entries(b.layout).every(([k,[i,j]])=>{
+        if(basePick.move&&k===basePick.key)return true;
+        const v=baseSpec(k).size;
+        return x+w<=i||i+v<=x||y+w<=j||j+v<=y;
+    });
+}
+function chooseSite(k,move=false){
+    if(baseBusy)return;
+    const b=armyData.army.base,f=baseSpec(k);
+    const [x,y]=move?b.layout[k]:(f.site||[0,0]);
+    basePick={key:k,move,x,y};
+    if(!move&&(!f.site))return baseMode("expand");
+    baseTool="place";renderBase();
+    b29("stage").scrollIntoView({block:"nearest"});
+    if(innerWidth<=760)b29("stage").scrollIntoView({block:"start"});
+}
+function plot29(x,y){
+    if(baseBusy)return;
+    if(!basePick)return baseMode("build");
+    const b=armyData.army.base,limit=b.size-baseSpec(basePick.key).size;
+    basePick.x=Math.min(limit,Math.max(0,x));basePick.y=Math.min(limit,Math.max(0,y));
+    drawGhost();renderInspector();
+}
+function drawGhost(){
+    if(!basePick)return;
+    const {x,y,key}=basePick,f=baseSpec(key),w=f.size,ok=baseValid(x,y);
+    const color=ok?"#7affbc":"#ff757e",[u,v]=map29Point(x+w/2,y+w/2);
+    b29("ghost").innerHTML=`<polygon points="${diamond29(x,y,w)}" fill="${color}" fill-opacity=".47" stroke="${color}" stroke-width="3"/>
+        <use href="#art29-${f.key}" x="${u}" y="${v-4}" opacity=".72"/>
+        <polygon points="${diamond29(x,y,w)}" fill="none" stroke="${color}" stroke-width="3" stroke-dasharray="6 4"/>`;
+}
+function makeMap(){
+    const a=armyData.army,b=a.base,s=b.size,r=30*s,h=32*s;
+    const deck=diamond29(0,0,s),tint=cmdColor[a.command.tint];
+    let floor="",buildings="",walkers="";
+    for(let y=0;y<s;y++)for(let x=0;x<s;x++){
+        const [u,v]=map29Point(x,y);
+        floor+=`<use href="#tile29" data-cell="${x},${y}" x="${u}" y="${v}" fill="${(x+y)%2?"#1e3c51":"#234257"}"/>`;
+    }
+    const tiles=Object.entries(b.layout).sort((l,r)=>l[1][0]+l[1][1]+baseSpec(l[0]).size-r[1][0]-r[1][1]-baseSpec(r[0]).size);
+    for(const [k,[x,y]] of tiles){
+        const f=baseSpec(k),w=f.size,kind=f.key,fade=basePick?.move&&basePick.key===k;
+        const [u,v]=map29Point(x+w/2,y+w/2);
+        const label=map29Names[kind],bw=label?Math.max(47,label.length*7+14):0;
+        buildings+=`<g class="b29Block" data-facility="${k}" role="button" tabindex="${basePick?-1:0}" aria-label="${baseTool==='move'?'Move ':''}${f.name}" opacity="${fade?.18:1}">
+          <title>${f.name} · ${x+1}, ${y+1}</title>
+          <polygon points="${diamond29(x,y,w)}" fill="#0b202c" stroke="${map29Hue[kind]}" stroke-opacity=".57" stroke-width="2"/>
+          <use href="#art29-${kind}" x="${u}" y="${v}"/>
+          ${label?`<g transform="translate(${u} ${v+w*12-5})"><rect x="${-bw/2}" y="-8" width="${bw}" height="17" rx="5" fill="#06141f" stroke="${map29Hue[kind]}"/>
+          <text y="4" fill="#f3fbff" text-anchor="middle" font-size="12" font-weight="bold">${label}</text></g>`:""}
+        </g>`;
+    }
+    const ai=a.command.ai.filter(r=>r.grade>=0).slice(0,8);
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches&&!basePick){
+        walkers=ai.map((unit,n)=>`<g pointer-events="none">
+           <animateMotion path="M 0 -11 L ${r+18} ${h/2} 0 ${h+11} ${-r-18} ${h/2} Z" begin="-${n*5}s" dur="42s" repeatCount="indefinite"/>
+           <ellipse cy="2" rx="7" ry="3" fill="#081425"/>
+           <path stroke="#9cbbcd" stroke-width="3" d="M-3 -5v6M3 -5v6"><animateTransform attributeName="transform" type="skewX" values="-16;16;-16" dur=".55s" repeatCount="indefinite"/></path>
+           <rect x="-6" y="-12" width="12" height="8" rx="2" fill="${unit.elite?"#ffb956":tint}"/>
+           <rect x="-4" y="-18" width="8" height="7" rx="2" fill="#aec4db"/>
+           <path d="M-2 -15h5" stroke="#072234" stroke-width="2"/>
+        </g>`).join("");
+    }
+    return `<svg id="b29-map" class="${basePick?'b29Placing':''}" viewBox="${-r-35} -84 ${2*r+70} ${h+137}" xmlns="http://www.w3.org/2000/svg" aria-label="Army base, ${s} by ${s}">
+      <defs>
+        <linearGradient id="neon29"><stop stop-color="#13757a"/><stop offset=".45" stop-color="#b4ffeb"/><stop offset="1" stop-color="#13b8ad"/></linearGradient>
+        <radialGradient id="rift29"><stop stop-color="#fce5ff"/><stop offset=".25" stop-color="#c488ff"/><stop offset=".7" stop-color="#562689"/><stop offset="1" stop-color="#2b1852"/></radialGradient>
+        <linearGradient id="wall29"><stop stop-color="#254468"/><stop offset=".5" stop-color="#2b5871"/><stop offset=".5" stop-color="#142c45"/><stop offset="1" stop-color="#112339"/></linearGradient>
+        <g id="tile29"><path d="M0 0L30 16 0 32 -30 16Z" stroke="#487088" stroke-width=".84"/><path d="M-2 3l2 -1 2 1M-25 16l3 1.5" fill="none" stroke="#6393a3" stroke-width=".9"/></g>
+        ${b.catalog.map(f=>`<g id="art29-${f.key}">${structure29(f.key,tint)}</g>`).join("")}
+      </defs>
+      <path d="M${-r-23} ${h/2}L0 ${h+13} ${r+23} ${h/2} v18L0 ${h+31} ${-r-23} ${h/2+18}Z" fill="url(#wall29)" stroke="#315b79"/>
+      <path d="M${-r-23} ${h/2+9}L0 ${h+22} ${r+23} ${h/2+9}" fill="none" stroke="#6fedff" stroke-width="3" stroke-dasharray="11 17 3 19"/>
+      <path d="M0 -13 L ${r+23} ${h/2} 0 ${h+13} ${-r-23} ${h/2} Z" fill="#132a3b" stroke="#578da4" stroke-width="2"/>
+      <polygon points="${deck}" stroke="#82e8f9" stroke-width="4"/>
+      <g class="b29Tiles">${floor}</g>
+      ${buildings}${walkers}<g id="b29-ghost" pointer-events="none"></g>
+    </svg>`;
+}
+function mapClick(event){
+    const target=event.target.closest("[data-facility],[data-cell]");
+    if(!target)return;
+    if(target.dataset.facility)facility29(target.dataset.facility);
+    else if(baseTool!=="move")plot29(...target.dataset.cell.split(",").map(Number));
+}
+function zoom29(step){
+    const map=b29("map"),view=b29("view");
+    const midX=(view.scrollLeft+view.clientWidth/2)/view.scrollWidth;
+    const midY=(view.scrollTop+view.clientHeight/2)/view.scrollHeight;
+    baseZoom=step?Math.min(3,Math.max(1,baseZoom+step)):1;
+    map.style.width=100*baseZoom+"%";
+    view.scrollLeft=midX*view.scrollWidth-view.clientWidth/2;
+    view.scrollTop=midY*view.scrollHeight-view.clientHeight/2;
+}
+function renderBase(){
+    const el=document.getElementById("army-panel-base");
+    const a=armyData.army,b=a.base;
+    const action=(tool,label)=>`<button class="${(baseTool===tool||basePick&&tool===(basePick.move?"move":"build"))?'b29Active':''}" aria-pressed="${baseTool===tool}" onclick="baseMode('${baseTool===tool?"home":tool}')">${label}</button>`;
+    el.innerHTML=`<div class="b29Shell">
+      <div id="b29-stage">
+        <div class="b29Bar">
+          ${action("build","Build")}${action("move","Move")}${action("expand","Expand")}
+          <button class="b29Go" onclick="armyTab('raids')">Raids</button>
+        </div>
+        <div class="b29Deck">
+          <div class="b29Data"><span>${b.size} × ${b.size}</span> <span>${b.used} / ${b.size**2} tiles</span></div>
+          <div id="b29-view">${makeMap()}</div>
+          <div class="b29Zoom"><button aria-label="Zoom out" onclick="zoom29(-.5)">−</button><button onclick="zoom29(0)">Fit</button><button aria-label="Zoom in" onclick="zoom29(.5)">+</button></div>
+          <span class="b29Limit">${b.expansions} / ${b.cap} expansions</span>
+        </div>
+      </div>
+      <aside id="b29-tools"></aside>
+    </div>`;
+    const map=b29("map");
+    map.onclick=mapClick;
+    map.onkeydown=ev=>{if(["Enter"," "].includes(ev.key)){ev.preventDefault();mapClick(ev)}};
+    map.style.width=100*baseZoom+"%";
+    if(baseZoom>1){
+        const view=b29("view");
+        view.scrollLeft=(view.scrollWidth-view.clientWidth)/2;
+        view.scrollTop=(view.scrollHeight-view.clientHeight)/2;
+    }
+    drawGhost();renderInspector();
+}
+
+
+function renderInspector(){
+    const a=armyData.army,b=a.base,el=b29("tools"),fmt=armyNumber;
+    const owned=k=>Object.hasOwn(b.layout,k);
+    const heading=(title,body)=>`<div class="b29Heading"><h3>${title}</h3>${baseTool==="home"?'<button onclick="loadArmy()" aria-label="Refresh base">↻</button>':'<button onclick="baseMode(\'home\')" aria-label="Close">×</button>'}</div><p>${body}</p>`;
+    const price=(amount,label,act,disabled=false)=>{
+        const funds=baseWallet==="personal"?armyData.army_tokens:a.treasury;
+        return `${amount?`<label>Pay with<select id="b29-money" onchange="baseWallet=this.value;renderInspector()">
+          <option value="treasury" ${baseWallet==="treasury"?"selected":""}>Treasury · ${fmt(a.treasury)} tokens</option>
+          <option value="personal" ${baseWallet==="personal"?"selected":""}>Personal · ${fmt(armyData.army_tokens)} tokens</option>
+          </select></label>`:""}
+          <button class="b29Commit" ${disabled||funds<amount?"disabled":""} onclick="postBase('${act}')">${label}${amount?" · "+fmt(amount)+" tokens":""}</button>
+          ${funds<amount?`<p>Earn ${fmt(amount-funds)} more tokens through raids or change the payment source.</p>`:""}`;
+    };
+    const directory=(key,action,detail)=>{
+        const f=baseSpec(key);
+        return `<button class="b29Entry" style="--hue:${map29Hue[f.key]}" onclick="${action}">
+          <span><b>${f.name}</b><small>${detail}</small></span><i>›</i></button>`;
+    };
+    if(basePick){
+        const {x,y,key,move}=basePick,f=baseSpec(key),ok=baseValid(x,y);
+        const same=move&&x===b.layout[key][0]&&y===b.layout[key][1];
+        el.innerHTML=heading(f.name,move?"Tap a new plot or use the arrows. Moving is free.":f.info)+`
+            <div class="b29Read"><strong>${f.size} × ${f.size}</strong> · ${x+1}, ${y+1} · <span style="color:${ok?"#80f0d6":"#ff8a80"}">${!ok?"Blocked":same?"Current site":"Available"}</span></div>
+            <div class="b29Steps">${[[-1,0,"↖"],[0,-1,"↗"],[0,1,"↙"],[1,0,"↘"]].map(([dx,dy,arrow])=>`<button onclick="plot29(${x+dx},${y+dy})">${arrow}</button>`).join("")}</div>
+            ${price(move?0:f.cost,move?"Confirm move":f.cost?"Build here":"Build for free",move?"move":"build",!ok||same)}
+            <div class="b29Inline"><button onclick="baseMode('${move?'move':'build'}')">Cancel</button>
+            ${f.repeat&&move?'<button onclick="postBase(\'remove\')">Remove</button>':""}</div>`;
+        return;
+    }
+    if(baseTool==="expand"){
+        const limit=b.expansions>=b.cap;
+        el.innerHTML=heading("Base expansion","Each expansion adds two rows and two columns. Your buildings keep their positions.")+
+          `<div class="b29Read">${a.rank} · ${b.expansions} of ${b.cap} used</div>
+          <p>${limit?(a.next_rank?"Upgrade to "+a.next_rank+" at Headquarters for one more expansion.":"Maximum base size reached."):
+            b.fits?"A building still fits. Fill the remaining plots first. The smallest building is a 2×2 Relay Tower.":"No building fits. You can expand now."}</p>
+          ${limit?'<button class="b29Commit" onclick="facility29(\'hq\')">Headquarters</button>':
+             b.fits?`<div class="b29Read">Next · ${b.size+2} × ${b.size+2} · ${fmt(b.next_cost)} tokens</div><button class="b29Commit" onclick="baseMode('build')">View buildings</button>`:
+             price(b.next_cost,`Expand to ${b.size+2} × ${b.size+2}`,"expand")}`;
+        return;
+    }
+    if(baseTool==="build"){
+        const offers=b.catalog.filter(f=>!owned(f.key)||f.repeat);
+        el.innerHTML=heading("Construction","Choose a building and tap a plot or use the suggested site. Only the final build button spends tokens.")+
+          `<div class="b29List">${offers.map(f=>`<button class="b29Entry" style="--hue:${map29Hue[f.key]}" onclick="chooseSite('${f.key}')" ${f.site?"":"disabled"}>
+          <span><b>${f.name}</b><small>${f.size}×${f.size} · ${f.site?f.cost?fmt(f.cost)+" tokens":"Free":"No plot fits"}</small></span><i>+</i></button>`).join("")}</div>
+          ${offers.some(f=>!f.site&&!f.repeat)?'<p>Short on space? Use Move to rearrange buildings or remove a free tower or hangar.</p>':""}
+          ${b.fits?"":'<button class="b29Commit" onclick="baseMode(\'expand\')">Check expansion</button>'}`;
+        return;
+    }
+    const moving=baseTool==="move";
+    el.innerHTML=heading(moving?"Move a building":"Your facilities",moving?"Select a building to reposition it. Free towers and hangars can also be removed.":"Tap a building to open it. Add facilities with Build and earn Army Tokens in Raids.")+
+        `<div class="b29List">${Object.keys(b.layout).filter(k=>moving||!baseSpec(k).repeat).map(k=>{
+            const f=baseSpec(k);
+            return directory(k,`facility29('${k}')`,moving?"Plot "+b.layout[k].map(n=>n+1).join(", "):f.key==="members"?(a.member_count-1)+(a.member_count===2?" active recruit":" active recruits"):f.key==="generator"?"Level "+a.generator_level:f.info)
+        }).join("")}</div>
+        ${moving?'<button class="b29Alt" onclick="postBase(\'organise\')">Auto-arrange buildings</button>':
+        `<button class="b29Alt" onclick="baseMode('build')">+ Build facilities</button>`}`;
+}
+async function postBase(action){
+    if(baseBusy)return;
+    if(action==="organise"&&!confirm("Rearrange facilities in a compact layout? Free Relay Towers and Hangars will be removed. Your permanent buildings and expansions are kept."))return;
+    const b=armyData.army.base,pick=basePick;
+    const body={action,revision:b.revision,payment:baseWallet};
+    if(pick)Object.assign(body,{key:pick.key,x:pick.x,y:pick.y});
+    baseBusy=true;
+    try{
+        const result=await armyRequest("/armies/base","POST",body);
+        basePick=null;baseTool="home";baseZoom=1;
+        await loadArmy();armyNotice(result.message);
+        if(armyCurrentTab==="base")b29("stage")?.scrollIntoView({block:"nearest"});
+    }catch(e){
+        armyNotice(e.message,true);
+        if(e.message.includes("base changed")){resetBase();await loadArmy()}
+    }finally{baseBusy=false}
+}
+
+
 function renderArmyDashboard() {
     const content = document.getElementById("army-content");
     const data = armyData || {};
@@ -5867,48 +6332,16 @@ function renderArmyDashboard() {
     const generator = armyGet(army, ["generator_level"], 0);
     const slots = armyGet(army, ["raid_slots"], 1);
 
-    content.innerHTML = `
-      <div class="army-card">
-        <h3 class="cmd-title" style="--accent:${cmdColor[cmd.tint]}"><span>${cmdMark[cmd.badge]}</span> ${armyEscape(name)}</h3>
-        <p class="army-muted">Your role: ${armyEscape(army.role)}</p>
-        <div class="army-grid">
-          <div class="army-stat"><span class="army-muted">Personal Army Tokens</span>
-            <strong id="army-personal-total">${armyNumber(personalTokens)}</strong></div>
-          <div class="army-stat"><span class="army-muted">Boss Tokens</span><strong id="bossTotal">${armyNumber(data.boss_tokens)}</strong></div>
-          <div class="army-stat"><span class="army-muted">Army Rank</span>
-            <strong>${armyEscape(rank)}</strong></div>
-          <div class="army-stat"><span class="army-muted">Treasury</span>
-            <strong id="army-treasury-total">${armyNumber(treasury)} Tokens</strong></div>
-          <div class="army-stat"><span class="army-muted">Members</span>
-            <strong>${army.member_count} / ${armyEscape(capacity)}</strong></div>
-          <div class="army-stat"><span class="army-muted">Raid Slots</span>
-            <strong>${armyEscape(slots)}</strong></div>
-          <div class="army-stat"><span class="army-muted">Generator Level</span>
-            <strong>${armyEscape(generator)}</strong></div>
-        </div>
-      </div>
-
-      <div class="army-tabs">
-        <button class="army-tab active" onclick="armyTab('overview',this)">Overview</button>
-        <button class="army-tab" onclick="armyTab('members',this)">AI recruits</button>
-        <button class="army-tab" onclick="armyTab('upgrades',this)">Upgrades</button>
-        <button class="army-tab" onclick="armyTab('raids',this)">Raids</button>
-        <button class="army-tab" onclick="armyTab('boss',this)">Boss Battles</button>
-        <button class="army-tab" onclick="armyTab('bossShop',this)">Boss Shop</button>
-        <button class="army-tab" onclick="armyTab('merchant',this)">Merchant</button>
-        <button class="army-tab" onclick="armyTab('wars',this)">Army Wars</button>
-        <button class="army-tab" onclick="armyTab('allies',this)">Alliances</button>
-
-      </div>
-
-      <div id="army-panel-overview" class="army-panel active">
+    const has=key=>Object.hasOwn(army.base.layout,key);
+    content.innerHTML = baseTop(army,data)+`
+      <div id="army-panel-overview" class="army-panel">
         <div class="army-card">
-          <h3>Command overview</h3>
-          <p>Active AI recruits · ${army.member_count-1}. Current squads have earned ${armyNumber(cmd.ai.reduce((sum,r)=>sum+r.earned,0))} Treasury Tokens. Active alliances · ${cmd.links.filter(l=>l.status==="active").length}.</p>
+          <h3>Headquarters · ${armyEscape(rank)}</h3>
+          <p>${army.member_count} / ${capacity} members · ${slots} / 8 raid slots · ${army.base.expansions} / ${army.base.cap} expansions used</p>
+          <p class="army-muted">A higher rank allows one more base expansion. You must fill your available building plots before expanding.</p>
           <div class="army-actions">
-            <button class="army-btn primary" onclick="armyTab('members')">Review applicants</button>
-            <button class="army-btn" onclick="armyTab('allies')">Find allies</button>
-            <button class="army-btn" onclick="armyClaimGenerator()">Claim Generator</button>
+            <button class="army-btn primary" ${army.next_rank?"":"disabled"} onclick="armyUpgrade('rank')">${army.next_rank?"Rank up to "+army.next_rank+" · "+armyNumber(army.rank_cost)+" Treasury Tokens":"Prime · Max rank"}</button>
+            <button class="army-btn" ${slots>=8?"disabled":""} onclick="armyUpgrade('raid_slots')">Raid slots ${slots}/8 · ${army.next_slot_cost?armyNumber(army.next_slot_cost)+" Treasury Tokens":"Max"}</button>
           </div>
         </div>
         <div class="army-card">
@@ -5928,28 +6361,25 @@ function renderArmyDashboard() {
           ${aiCards(cmd.ai.filter(r=>r.grade<0))}
         </div>
         <div class="army-card">
-          <h3>Active patrols</h3>
+          <div class="b29Heading"><h3>Active patrols · ${army.member_count} / ${capacity} members</h3>
+          <button class="army-btn" onclick="armyUpgrade('capacity')">Upgrade Capacity</button></div>
           <p>Recruits fight hourly and support weekly bosses. Refresh to collect up to 12 hours of patrol earnings. Every five wins grant a level up to 30. Every five wars also grant a level. Elite recruits have 25% more health and attack. Promotions raise raid difficulty and pay.</p>
           ${aiCards(cmd.ai.filter(r=>r.grade>=0))}
         </div>
       </div>
-      <div id="army-panel-upgrades" class="army-panel">
+      <div id="army-panel-generator" class="army-panel">
         <div class="army-card">
-          <h3>Army Upgrades</h3>
-          <p class="army-muted">Upgrade your Army's capacity, raid slots, generator and rank.</p>
+          <h3>Energon Generator · Level ${generator} / 8</h3>
+          <p>Claim ${army.generator_bonus} bonus Energon after your normal hourly reward.</p>
           <div class="army-actions">
-            <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('capacity')">Upgrade Capacity</button>
-            <button class="army-btn" ${canSpend ? "" : "disabled"} ${slots>=8?"disabled":""} onclick="armyUpgrade('raid_slots')" >Raid slots ${slots}/8 · ${army.next_slot_cost?armyNumber(army.next_slot_cost)+" Treasury Tokens":"Max"}</button>
-            <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('generator')">Upgrade Generator</button>
-            <button class="army-btn" ${canSpend ? "" : "disabled"} ${army.next_rank?"":"disabled"} onclick="armyUpgrade('rank')">${army.next_rank?army.next_rank+" · "+armyNumber(army.rank_cost)+" Treasury Tokens":"Prime · Max rank"}</button>
+            <button class="army-btn primary" onclick="armyClaimGenerator()">Claim Generator</button>
+            <button class="army-btn" ${generator>=8?"disabled":""} onclick="armyUpgrade('generator')">${generator>=8?"Max level":"Upgrade Generator · "+armyNumber((generator+1)*1000)+" Treasury Tokens"}</button>
           </div>
         </div>
       </div>
-
       <div id="army-panel-boss" class="army-panel"><div id="v2-boss-content"></div></div>
-      <div id="army-panel-raids" class="army-panel">
-        <div class="army-card">
-          <h3>Army Raids</h3>
+      <div id="army-panel-lab" class="army-panel">
+        <div class="army-card"><h3>Matrix Laboratory</h3>
           <div style="background:linear-gradient(120deg,#103846,#132038);border:1px solid #367387;border-radius:12px;padding:14px">
             <strong style="color:#73f7db;font-size:19px">◆ Matrix Cores · <span id="core-total"></span></strong>
             <p>Each level 11–15 victory has a 5% chance to drop one core. Spend 3 for one personal reward.</p>
@@ -5959,6 +6389,12 @@ function renderArmyDashboard() {
             </div>
             <div id="core-note" role="status"></div>
           </div>
+        </div>
+      </div>
+      <div id="army-panel-raids" class="army-panel">
+        <div class="army-card">
+          <h3>Army Raids</h3>
+          <div class="army-small">Matrix Cores · <span id="raid-core-total">${data.matrix_cores}</span> · ${has("lab")?'<button class="army-btn" onclick="facility29(&quot;lab&quot;)">Matrix Laboratory</button>':"Build a Matrix Laboratory to exchange cores."}</div>
           <p>Each rarity hits 1.5× as hard as the previous one. Each bot stays in its lane. All lanes lead to the same HQ. On levels 11–15 the HQ fires back at every bot in reach.</p>
 
           <p class="army-muted">Choose a level and any owned Transformers within your team-slot limit. Deploy them to a lane, clear the defences and destroy the HQ before time runs out.</p>
@@ -6001,20 +6437,22 @@ function renderArmyDashboard() {
     armyTab(armyCurrentTab);
 }
 
-function armyTab(name, button=null) {
-    armyCurrentTab = name;
-    document.querySelectorAll("#page-armies .army-panel").forEach(el => {
-        el.classList.remove("active");
-    });
-    document.querySelectorAll("#page-armies .army-tab").forEach(el => {
-        el.classList.remove("active");
-    });
-
-    const panel = document.getElementById("army-panel-" + name);
-    if (panel) panel.classList.add("active");
-    if (button) button.classList.add("active");
-    else document.querySelector(`#page-armies .army-tab[onclick*="'${name}'"]`)?.classList.add("active");
-
+function armyTab(name,button=null) {
+    if(!armyData?.army?.base)return;
+    if(!["base","raids","overview"].includes(name)&&!Object.hasOwn(armyData.army.base.layout,name)){
+        armyNotice("Build this facility first.",true);
+        name="base";
+    }
+    armyCurrentTab=name;
+    document.querySelectorAll("#page-armies .army-panel").forEach(el=>el.classList.toggle("active",el.id==="army-panel-"+name));
+    b29("sub").hidden=name==="base";
+    b29("section").textContent=({overview:"Headquarters",members:"Barracks",wars:"Army Wars",allies:"Alliances",lab:"Matrix Laboratory",merchant:"Merchant",generator:"Energon Generator",boss:"Boss Battles",bossShop:"Boss Shop",raids:"Raids"})[name]||"";
+    if(name==="base")renderBase();
+    else{
+        const map=document.getElementById("army-panel-base");
+        if(map)map.innerHTML="";
+        if(!button)document.querySelector("#page-armies .b29Top")?.scrollIntoView({block:"nearest"});
+    }
     if (name === "boss") v2LoadBoss();
     else v2BossStop();
     if (name === "wars") loadWars();
@@ -6132,6 +6570,8 @@ function showCores(data){
     const total=document.getElementById("core-total");
     if(!total)return;
     total.textContent=data.matrix_cores;
+    const raidTotal=document.getElementById("raid-core-total");
+    if(raidTotal)raidTotal.textContent=data.matrix_cores;
     for(const n of ["tokens","energon"])document.getElementById("core-"+n).disabled=coreBusy||data.matrix_cores<3;
 }
 async function redeemCores(reward){
@@ -6592,7 +7032,7 @@ WEB_PAGE = WEB_PAGE.replace(
 WEB_PAGE = WEB_PAGE.replace(
     'if (page === "collection") loadCollection();',
     'if (page === "collection") loadCollection();\n'
-'    if (page === "page-armies") loadArmy();'
+'    if (page === "page-armies") openArmyBase();'
 )
 
 WEB_PAGE = WEB_PAGE.replace("v1.6", "v1.7").replace("V1.6", "V1.7")
@@ -7258,6 +7698,7 @@ def v2_boss_player_available(con, pid, cycle, now):
 def v2_get_boss(player=Depends(current_player)):
     with db() as con:
         member = require_army(con, player["id"], lock=True)
+        need_building(member,"boss")
         now = time.time()
         pending = con.execute("""SELECT b.* FROM v2_army_bosses b JOIN v2_boss_participation p
             ON p.battle_id=b.id WHERE p.player_id=%s AND b.status='running'
@@ -7681,8 +8122,11 @@ def command_action(data: CommandAction, player=Depends(current_player)):
         m = require_army(con,player["id"],lock=True)
         require_army_leader(m)
         aid = m["army_id"]
-        settle_recruits(con,m)
         action = data.action
+        if action!="customise":
+            need_building(m,"members" if action in ("accept","reject","dismiss","promote","demote") else "allies")
+        if "members" in m["base_layout"]:
+            settle_recruits(con,m)
         if action=="customise":
             name = data.text.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{2,23}",name) and name!=m["name"]:
@@ -7765,6 +8209,8 @@ def command_view(con,m):
         LEFT JOIN alliance_front g ON g.link=a.id AND g.cycle=%s AND g.army=b.id
         WHERE %s IN (a.sender,a.recipient) AND a.status IN ('active','pending') ORDER BY a.id""",
         (aid,aid,cycle,aid,cycle,aid)).fetchall()
+    if "allies" not in m["base_layout"]:
+        links=[]
     for link in links:
         if link["status"]=="active":
             link["messages"] = con.execute("""SELECT p.username,c.message FROM alliance_chat c
@@ -7775,7 +8221,9 @@ def command_view(con,m):
         WHERE %s IN (l.sender,l.recipient) AND a.id IN (l.sender,l.recipient)
         AND l.status IN ('pending','active')) ORDER BY lower(a.name)""",(aid,aid)).fetchall()
     claimed = con.execute("SELECT 1 FROM alliance_prizes WHERE army=%s AND cycle=%s",(aid,cycle)).fetchone()
-    roster = ai_roster(con,aid,False)
+    if "allies" not in m["base_layout"]:
+        others=[]
+    roster = ai_roster(con,aid,False) if "members" in m["base_layout"] else []
     for r in roster:
         r["stats"]=war_unit(dict(r,grade=max(0,r["grade"])))
         r["next"] = max(0,round((r["last_run"]+ai_interval(r)-time.time())/60))
@@ -7917,6 +8365,7 @@ def war_action(data: WarOrder,player=Depends(current_player)):
         c.execute("SELECT pg_advisory_xact_lock(270002)")
         m=require_army(c,player["id"])
         require_army_leader(m)
+        need_building(m,"wars")
         aid=m["army_id"]
         act=data.action
         target=data.target
@@ -7969,7 +8418,9 @@ def war_action(data: WarOrder,player=Depends(current_player)):
 @app.get("/api/v1/armies/wars")
 def war_view(player=Depends(current_player)):
     with db() as c:
-        aid=require_army(c,player["id"])["army_id"]
+        member=require_army(c,player["id"])
+        need_building(member,"wars")
+        aid=member["army_id"]
         a=c.execute("SELECT formation,defend,pledge,helper FROM armies WHERE id=%s",(aid,)).fetchone()
         a["backup"]=war_backup(c,aid)
         a["board"]=c.execute("""SELECT id,name,rank,trophies,war_games,war_wins,defend FROM armies
@@ -8211,6 +8662,7 @@ def siege_order(data: SiegeOrder,player=Depends(current_player)):
     with db() as c:
         c.execute("SELECT pg_advisory_xact_lock(280002)")
         m=require_army(c,pid,lock=True)
+        need_building(m,"boss")
         aid=m["army_id"]
         now=int(time.time())
         day,cycle=[x[1] for x in v2_periods(now)]
@@ -8292,6 +8744,7 @@ def siege_view(player=Depends(current_player)):
     pid=player["id"]
     with db() as c:
         m=require_army(c,pid,lock=True)
+        need_building(m,"boss")
         aid=m["army_id"]
         now=int(time.time())
         periods=v2_periods(now)
@@ -8412,7 +8865,7 @@ def delete_account(data: DeleteRequest, request: Request, response: Response, pl
             c.execute("DELETE FROM command_ai WHERE army_id=%s",(aid,))
             c.execute("""UPDATE armies SET creator_id=NULL,retired=true,name=%s,treasury=0,formation=NULL,
                 defend=false,merchant_stock='[]',helper=NULL,pledge=NULL,rank='Bronze',badge='Shield',tint='Ice',
-                trophies=0,war_games=0,war_wins=0 WHERE id=%s""",(f"[retired {aid}]",aid))
+                trophies=0,war_games=0,war_wins=0,base_layout=DEFAULT,base_expansions=0,base_revision=0 WHERE id=%s""",(f"[retired {aid}]",aid))
         for row in c.execute("SELECT id,combatants FROM v2_army_bosses WHERE combatants @> %s FOR UPDATE",
                              (Jsonb([{"player_id":pid}]),)).fetchall():
             for unit in row["combatants"]:
@@ -8469,7 +8922,13 @@ class SupplyOrder(BaseModel):
 @app.get("/api/v1/armies/supplies")
 def shop_view(player=Depends(current_player)):
     with db() as c:
-        return supply_view(c,player["id"])
+        m=require_army(c,player["id"])
+        allowed=[name for name,key in (("boss","bossShop"),("merchant","merchant")) if key in m["base_layout"]]
+        if not allowed:
+            raise HTTPException(403,"Build a Merchant or Boss Merchant first.")
+        wallet=supply_view(c,player["id"])
+        wallet["goods"]=[x for x in wallet["goods"] if x["shop"] in allowed]
+        return wallet
 
 
 @app.post("/api/v1/armies/supplies")
@@ -8482,6 +8941,9 @@ def buy_supply(data: SupplyOrder,player=Depends(current_player)):
     war_check(data.payment in sources[shop],"Choose the correct currency.")
     with db() as c:
         m=require_army(c,pid,lock=True)
+        need_building(m,"merchant" if shop=="merchant" else "bossShop")
+        if sku in ("redeem","drill"):
+            need_building(m,"members")
         aid=m["army_id"]
         if data.payment=="treasury":
             require_army_spender(m)
@@ -8521,6 +8983,183 @@ def buy_supply(data: SupplyOrder,player=Depends(current_player)):
                                     int(sku=="core"),int(sku=="core"),int(sku=="elite"),pid))
         c.execute("UPDATE players SET supply_version=supply_version+1 WHERE id=%s",(pid,))
         return {"message":title+".","wallet":supply_view(c,pid)}
+
+
+
+# V2.9. Sizes are square footprints in grid tiles. The client only picks a site and a source of funds.
+FACILITIES = {
+    "hq": ("Headquarters",4,0,"Name your Army and upgrade its rank."),
+    "members": ("Barracks",3,0,"Recruit, promote and train AI squads."),
+    "merchant": ("Merchant",2,500,"Buy Transformers, capsules and supplies."),
+    "generator": ("Energon Generator",2,750,"Start at level 1. Claim extra Energon after your hourly reward."),
+    "allies": ("Embassy",2,1500,"Form alliances, chat and take on shared operations."),
+    "wars": ("War Room",3,2500,"Set your formation and challenge other armies."),
+    "boss": ("Boss Portal",3,5000,"Fight Army and World Bosses with your allies."),
+    "bossShop": ("Boss Merchant",2,7500,"Spend Boss Tokens on rewards and emblems."),
+    "lab": ("Matrix Laboratory",2,10000,"Exchange three Matrix Cores for a personal reward."),
+    "tower": ("Relay Tower",2,0,"A decorative beacon. Tap it to inspect expansion options."),
+    "hangar": ("Hangar",3,0,"A shortcut to your personal Transformer display.")
+}
+BASE_EXTRAS = ("tower","hangar")
+BASE_PRICES = (2500,5000,10000,25000,50000,75000,100000,150000)
+BASE_PLAN = {"hq":[3,3],"members":[0,0],"merchant":[3,8],"generator":[8,4],
+             "allies":[0,4],"wars":[7,0],"boss":[0,7],"bossShop":[7,8],"lab":[4,0]}
+
+
+@app.on_event("startup")
+def base_migration():
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(290001)")
+        if not c.execute("""INSERT INTO app_migrations(migration_key) VALUES('v29_bases')
+                ON CONFLICT DO NOTHING RETURNING migration_key""").fetchone():
+            return
+        c.execute("""ALTER TABLE armies
+            ADD COLUMN base_layout JSONB NOT NULL DEFAULT '{"hq":[3,3]}'::jsonb,
+            ADD COLUMN base_expansions SMALLINT NOT NULL DEFAULT 0 CHECK(base_expansions BETWEEN 0 AND 8),
+            ADD COLUMN base_revision BIGINT NOT NULL DEFAULT 0""")
+        # Preserve paid upgrades and active operations. Initial stock and unaccepted AI
+        # applicants are generated automatically, so neither shows a previous purchase.
+        rows=c.execute("""SELECT a.id,
+            (a.capacity>5 OR EXISTS(SELECT 1 FROM command_ai r WHERE r.army_id=a.id AND grade>=0)) AS members,
+            a.generator_level>0 AS generator,
+            EXISTS(SELECT 1 FROM alliances l WHERE a.id IN(l.sender,l.recipient) AND l.status IN('pending','active')) AS allies,
+            (a.formation IS NOT NULL OR a.war_games>0 OR EXISTS(SELECT 1 FROM war_duels w WHERE
+                 a.id IN(w.attacker,w.defender) AND w.status='pending')) AS wars,
+            (p.boss_tokens>0 OR p.siege_team<>'[]' OR EXISTS(SELECT 1 FROM v2_boss_participation v WHERE v.player_id=p.id)
+             OR EXISTS(SELECT 1 FROM v28_strikes s WHERE s.player_id=p.id)
+             OR EXISTS(SELECT 1 FROM v28_invites i WHERE a.id IN(i.host,i.guest))
+             OR EXISTS(SELECT 1 FROM v2_boss_teams t WHERE t.player_id=p.id)) AS boss,
+            (p.emblems<>'[]' OR p.elite_tickets>0) AS "bossShop",
+            p.core_version>p.matrix_cores AS lab
+            FROM armies a JOIN players p ON p.id=a.creator_id WHERE NOT a.retired""").fetchall()
+        for row in rows:
+            layout={key:pos for key,pos in BASE_PLAN.items() if key=="hq" or row.get(key)}
+            if len(layout)>1:
+                c.execute("UPDATE armies SET base_layout=%s WHERE id=%s",(Jsonb(layout),row["id"]))
+
+
+def need_building(member,key):
+    if key not in member["base_layout"]:
+        raise HTTPException(403,f'Build the {FACILITIES[key][0]} at your Army base first.')
+
+
+def base_kind(key):
+    return key.split("-",1)[0]
+
+
+def base_cells(layout,skip=None):
+    used=set()
+    for key,(x,y) in layout.items():
+        if key==skip:
+            continue
+        width=FACILITIES[base_kind(key)][1]
+        used.update((i,j) for i in range(x,x+width) for j in range(y,y+width))
+    return used
+
+
+def site_free(used,size,width,x,y):
+    return 0<=x<=size-width and 0<=y<=size-width and all(
+        (i,j) not in used for i in range(x,x+width) for j in range(y,y+width))
+
+
+def available_site(used,size,width):
+    for y in range(size-width+1):
+        for x in range(size-width+1):
+            if site_free(used,size,width,x,y):
+                return [x,y]
+    return None
+
+
+def base_view(m):
+    layout=m["base_layout"]
+    count=m["base_expansions"]
+    size=10+2*count
+    cap=ARMY_RANKS.index(m["rank"])+1
+    used=base_cells(layout)
+    sites={w:available_site(used,size,w) for w in {v[1] for v in FACILITIES.values()}}
+    def suggest_site(key,width):
+        preferred=BASE_PLAN.get(key)
+        if preferred and site_free(used,size,width,*preferred):
+            return preferred
+        return sites[width]
+    catalog=[dict(key=k,name=name,size=w,cost=price,info=desc,repeat=k in BASE_EXTRAS,site=suggest_site(k,w))
+             for k,(name,w,price,desc) in FACILITIES.items()]
+    fits=any(f["site"] is not None and (f["repeat"] or f["key"] not in layout) for f in catalog)
+    return dict(layout=layout,revision=m["base_revision"],catalog=catalog,size=size,
+                used=len(used),expansions=count,cap=cap,fits=fits,can_expand=count<cap and not fits,
+                next_cost=BASE_PRICES[count] if count<len(BASE_PRICES) else None)
+
+
+class BaseOrder(BaseModel):
+    action: str = Field(max_length=12)
+    key: str = Field(default="",max_length=40)
+    revision: int = Field(ge=0,le=9223372036854775807,strict=True)
+    x: int = Field(default=-1,ge=-1,le=25,strict=True)
+    y: int = Field(default=-1,ge=-1,le=25,strict=True)
+    payment: str = Field(default="treasury",max_length=12)
+
+
+@app.post("/api/v1/armies/base")
+def base_order(data: BaseOrder,player=Depends(current_player)):
+    pid=player["id"]
+    with db() as c:
+        m=require_army(c,pid,lock=True)
+        require_army_leader(m)
+        aid=m["army_id"]
+        war_check(data.revision==m["base_revision"],"Your base changed. Refresh before trying again.")
+        war_check(data.payment in ("treasury","personal"),"Choose a valid token balance.")
+        b=base_view(m)
+        layout=b["layout"].copy()
+        cost=0
+        key,action=data.key,data.action
+        level=m["generator_level"]
+        count=b["expansions"]
+        if action=="expand":
+            war_check(count<b["cap"],"Rank up at Headquarters to unlock another expansion.")
+            war_check(not b["fits"],"There is still room for a building. Fill the available plots first.")
+            cost=b["next_cost"]
+            count+=1
+            message=f"Base expanded to {10+2*count} × {10+2*count}."
+        elif action in ("build","move"):
+            moving=action=="move"
+            war_check(key in layout if moving else key in FACILITIES,"Unknown building.")
+            kind=base_kind(key)
+            name,width,price,_=FACILITIES[kind]
+            war_check(moving or kind in BASE_EXTRAS or key not in layout,"This building is already on the base.")
+            war_check(site_free(base_cells(layout,key if moving else None),b["size"],width,data.x,data.y),
+                      "Select an empty plot entirely inside your base.")
+            if moving:
+                war_check(layout[key]!=[data.x,data.y],"Choose a different plot.")
+            else:
+                cost=price
+                if kind in BASE_EXTRAS:
+                    sequence=data.revision+1
+                    while f"{kind}-{sequence}" in layout:
+                        sequence+=1
+                    key=f"{kind}-{sequence}"
+                if kind=="generator":
+                    level=max(1,level)
+            layout[key]=[data.x,data.y]
+            message=name+(" moved." if moving else " built.")
+        elif action=="remove":
+            war_check(key in layout and base_kind(key) in BASE_EXTRAS,"Only free decorative buildings can be removed.")
+            del layout[key]
+            message="Plot cleared."
+        elif action=="organise":
+            # All nine permanent buildings fit the original plot in this arrangement.
+            layout={k:pos for k,pos in BASE_PLAN.items() if k in layout}
+            message="Buildings arranged. Free decorations can be placed again."
+        else:
+            raise HTTPException(400,"Unknown base action.")
+        if cost and data.payment=="personal":
+            war_check(c.execute("""UPDATE players SET army_tokens=army_tokens-%s
+                         WHERE id=%s AND army_tokens>=%s""",(cost,pid,cost)).rowcount,"Not enough personal Army Tokens.")
+        debit=cost if data.payment=="treasury" else 0
+        war_check(c.execute("""UPDATE armies SET base_layout=%s,base_expansions=%s,base_revision=base_revision+1,
+                treasury=treasury-%s,generator_level=%s WHERE id=%s AND treasury>=%s AND base_revision=%s""",
+                (Jsonb(layout),count,debit,level,aid,debit,data.revision)).rowcount,"Not enough Treasury Tokens.")
+        return {"message":message}
+
 
 
 @app.on_event("startup")
