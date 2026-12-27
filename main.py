@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.6
+# TRANSFORMERS SLOTS ONLINE V2.7
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -2028,7 +2028,7 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.6</span></h1>
+<h1>Transformers Slots <span class="version">v2.7</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2126,6 +2126,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.7 · Army Wars</h3><p>Challenge other commanders in three lanes, reinforce allies and climb the trophy leaderboard. Train recruits to level 30, scout elite applicants and advance from Gold to Prime.</p></div>
     <div class="card"><h3>UPDATE 2.6 · Army Command</h3><p>Lead your own Army. Recruit AI squads, promote your officers and join weekly operations with allied players. Former members keep their upgrades and receive a share of their old Treasury.</p></div>
     <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Each rarity gains 50% raid attack damage over the previous tier. Level 15 fields a Legendary in every lane. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
     <div class="card"><h3>UPDATE 2.4 · Earth Reinforcements</h3><p>Snarl, Sludge, Rodimus Prime, Omega Supreme and Galvatron have arrived on Earth! Pick up a distress signal in Worlds and solve a new three-bot puzzle each day. Collect the five new Earth bots together to earn 1,000 Energon once. All 40 catalogue slots are now available.</p></div>
@@ -2308,7 +2309,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.6</footer>
+<footer>Transformers Slots Online • V2.7</footer>
 
 
 <script>
@@ -3833,11 +3834,12 @@ from datetime import datetime, timezone
 # ARMY CONFIGURATION
 # ----------------------------
 
-ARMY_RANKS = ["Bronze", "Silver", "Gold"]
+ARMY_RANKS = ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Master", "Grandmaster", "Prime"]
 
 ARMY_RANK_COSTS = {
     "Bronze": 1000,  # Cost to upgrade to Silver
-    "Silver": 5000   # Cost to upgrade to Gold
+    "Silver": 5000, "Gold": 10000, "Platinum": 25000, "Diamond": 50000,
+    "Master": 100000, "Grandmaster": 250000
 }
 
 ARMY_RANK_ODDS = {
@@ -3854,6 +3856,10 @@ ARMY_RANK_ODDS = {
         "Legendary": 13, "Mythic": 7, "Godly": 4
     }
 }
+
+for tier,rank_name in enumerate(ARMY_RANKS[3:],1):
+    ARMY_RANK_ODDS[rank_name]=dict(zip(ARMY_RANK_ODDS["Gold"],
+        (32-4*tier,25-2*tier,19+tier,13+2*tier,7+2*tier,4+tier)))
 
 ARMY_MERCHANT_REFRESH = 24 * 60 * 60
 
@@ -4268,6 +4274,8 @@ def army_me(player=Depends(current_player)):
             "capacity": member["capacity"],
             "member_count": 1+sum(r["grade"]>=0 for r in command["ai"]),
             "raid_slots": member["raid_slots"],
+            "next_rank": (ARMY_RANKS[ARMY_RANKS.index(member["rank"])+1] if member["rank"] in ARMY_RANK_COSTS else None),
+            "rank_cost": ARMY_RANK_COSTS.get(member["rank"]),
             "next_slot_cost": ARMY_RAID_SLOT_COSTS.get(member["raid_slots"]+1),
             "roster": raid_roster,
             "generator_level": member["generator_level"],
@@ -4953,6 +4961,13 @@ def army_raid_history(player=Depends(current_player)):
 # ============================================================
 
 ARMY_CSS = r"""
+#army-panel-wars .cmd-card{min-width:0;overflow-wrap:anywhere}
+#army-panel-wars select{margin:6px 0;width:100%;min-width:0}
+.war-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 0;border-top:1px solid #34445e}
+.war-row small,#army-panel-wars summary{display:block;color:#97dfff;margin:6px 0}
+#army-panel-wars summary{cursor:pointer}
+#army-panel-wars input[type=checkbox]{width:auto;accent-color:#52d7ff}
+
 #page-armies .cmd-title{color:var(--accent);display:flex;align-items:center;gap:12px;overflow-wrap:anywhere}
 .cmd-title span{display:grid;place-items:center;border:1px solid currentColor;width:44px;height:44px;border-radius:14px;font-size:28px;background:#101c32}
 .cmd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:14px;margin-top:16px}
@@ -5327,10 +5342,12 @@ function aiCards(rows){
         const button=(action,label,style)=>cmdButton(action,r.id,label,style);
         const active=r.grade>=0;
         return `<article class="cmd-card">
-            <small>AI · ${armyEscape(r.role)} · LV ${r.level}</small>
+            <small>${r.elite?'★ ELITE':'AI'} · ${armyEscape(r.role)} · LV ${r.level}/30</small>
             <h3>${armyEscape(r.callsign)}</h3>
             <b>${armyEscape(r.specialty)}</b>
             <p>${cmdSkill[r.specialty]}</p>
+            <p>${r.personality} · ${{Bold:"+25% attack",Steady:"+35% HP",Tactical:"Double hit on turns 1, 4, 7…"}[r.personality]} in wars</p>
+            <small>${r.stats.atk} ATK · ${r.stats.hp} HP · ${r.battles} wars · ${r.knockouts} KOs · ${armyNumber(r.damage)} damage</small>
             <details><summary>Squad · ${r.squad.length}</summary><p>${r.squad.map(armyEscape).join(" · ")}</p></details>
             ${active?`<p>${r.wins} wins · ${armyNumber(r.earned)} tokens<br>Next patrol in ${r.next} min</p>
                 <p class="army-muted">${armyEscape(r.report||"First patrol underway")}</p>`:""}
@@ -5362,6 +5379,82 @@ function alliancePanel(cmd){
       }).join("")}
       <div class="army-card"><h3>Find allies</h3><div class="cmd-grid">
       ${cmd.others.map(a=>`<article class="cmd-card"><small>${esc(a.rank)}</small><h3>${esc(a.name)}</h3><p>Leader · ${esc(a.username)}</p>${cmdButton("invite",a.id,"Invite")}</article>`).join("")||"No other available Armies yet."}</div></div>`;
+}
+
+let warBusy=false;
+async function sendWar(action,target=0){
+    if(warBusy)return;
+    const val=id=>document.getElementById("war-"+id).value;
+    const body={action,target};
+    if(action==="save"){
+        body.bots=[0,1,2].map(i=>val("b"+i));
+        body.ai=[0,1,2].map(i=>Number(val("a"+i)));
+        body.defend=document.getElementById("war-auto").checked;
+    }
+    if(action==="pledge"){
+        body.target=Number(val("ally"));
+        body.helper=Number(val("helper"));
+    }
+    warBusy=true;
+    try{
+        const res=await armyRequest("/armies/wars","POST",body);
+        await loadArmy();
+        armyNotice(res.message);
+    }catch(e){armyNotice(e.message,true)}
+    finally{warBusy=false}
+}
+async function loadWars(){
+    const panel=document.getElementById("army-panel-wars");
+    if(!panel)return;
+    try{
+        const w=await armyRequest("/armies/wars"),army=armyData.army,id=army.id;
+        const e=armyEscape,fmt=armyNumber;
+        const team=army.command.ai.filter(x=>x.grade>=0);
+        const allies=army.command.links.filter(x=>x.status==="active");
+        const name=i=>e(w.board.find(a=>a.id===i)?.name||"Former army");
+        const other=x=>x.attacker===id?x.defender:x.attacker;
+        const btn=(label,action,n=0)=>`<button class="army-btn" onclick="sendWar('${action}',${n})">${label}</button>`;
+        const pick=(key,label,opts,current)=>`<label>${label}<select class="army-select" id="war-${key}">
+          <option value="">None</option>${opts.map(([v,t])=>`<option value="${e(v)}" ${v===current?"selected":""}>${e(t)}</option>`).join("")}</select></label>`;
+        const ai=team.map(x=>[x.id,x.callsign+" · Lv "+x.level+" · "+x.personality+(x.elite?" ★":"")]);
+        const me=w.board.find(a=>a.id===id);
+        const history=x=>{
+            const [a,b]=x.report.teams;
+            const units=row=>row.map(u=>`${e(u.name)} · ${u.hp}/${u.start} HP · ${u.dealt} damage`).join("<br>")||"Empty";
+            return `<details class="cmd-card"><summary>${!x.winner?"Draw":x.winner===id?"Victory · +25 trophies · +100 tokens":"Defeat"} · ${name(x.attacker)} ${x.report.scores.join(" : ")} ${name(x.defender)}</summary>
+             ${a.map((lane,i)=>`<div class="war-row"><b>Lane ${i+1}</b><div><small>${name(x.attacker)}</small>${units(lane)}<small>${name(x.defender)}</small>${units(b[i])}</div></div>`).join("")}</details>`;
+        };
+        panel.innerHTML=`<section class="army-card">
+          <div class="war-row"><h2>Army Wars</h2><b>🏆 ${fmt(me.trophies)} · ${me.war_wins} wins</b>
+          <button class="army-btn" onclick="loadArmy()">Refresh</button></div>
+          <p>Win more lanes than your opponent to earn 25 trophies and 100 personal Army Tokens. Each lane goes to the side with more HP left. Draws pay nothing.</p>
+          ${w.pending.length?"<h3>Challenges</h3>":""}
+          ${w.pending.map(x=>`<div class="war-row"><b>${x.defender===id?"From":"To"} ${name(other(x))} · ${x.minutes}m left</b><div>${x.defender===id?btn("Accept","accept",x.id):""} ${btn(x.defender===id?"Decline":"Withdraw","close",x.id)}</div></div>`).join("")}
+          ${w.history.length?"<h3>Battle reports</h3>"+w.history.map(history).join(""):""}
+        </section>
+        <section class="army-card"><h3>Formation · Attack & defence</h3>
+          <p>Save before challenging or accepting. Each lane can have one Transformer and one recruit. Your Transformer takes the first hits. Recruits can only fight in one lane.</p>
+          <div class="cmd-grid">${[0,1,2].map(i=>`<div class="cmd-card"><h3>Lane ${i+1}</h3>
+            ${pick("b"+i,"Transformer",army.roster.filter(t=>t.quantity>0).map(t=>[t.transformer,t.transformer+" ×"+t.quantity+" · "+t.rarity]),w.formation?.bots[i])}
+            ${pick("a"+i,"Recruit",ai,w.formation?.ai[i])}</div>`).join("")}</div>
+          <p><label><input id="war-auto" type="checkbox" ${w.defend?"checked":""}> Automatically fight new challenges, even offline</label></p>
+          ${btn("Save formation","save")}
+        </section>
+        <section class="army-card"><h3>Allied reinforcements</h3>
+          <p>${w.backup?e(w.backup.callsign)+" from "+e(w.backup.ally)+" covers your weakest lane.":"No incoming support."} The highest-level recruit offered joins the fight.</p>
+          ${allies.length?`<div class="cmd-grid">${pick("ally","Support an ally",allies.map(l=>[l.id,l.name]),w.pledge)}${pick("helper","Send a recruit",ai,w.helper)}</div>
+          <p>Choose None for the ally to withdraw support.</p>${btn("Update support","pledge")}`:"Form an alliance to send a recruit."}
+        </section>
+        <section class="army-card"><h3>Global leaderboard</h3>
+          <p>Challenges last 24 hours. Automatic defenders fight immediately. Rematches unlock after 24 hours.</p>
+          ${w.board.map((a,i)=>{
+            const wait=w.cool.find(x=>other(x)===a.id);
+            return `<div class="war-row"><div><b>#${i+1} · ${e(a.name)} · 🏆 ${fmt(a.trophies)}</b>
+            <small>${e(a.rank)} · ${a.war_wins} wins / ${a.war_games} wars</small></div>
+            ${a.id===id?"Your army":allies.some(l=>l.other===a.id)?"Ally":wait?"Rematch in "+wait.minutes+"m":w.pending.some(x=>other(x)===a.id)?"Pending":btn(a.defend?"Fight now":"Challenge","challenge",a.id)}</div>`
+          }).join("")}
+        </section>`;
+    }catch(err){panel.textContent=err.message}
 }
 
 function renderArmyDashboard() {
@@ -5407,6 +5500,7 @@ function renderArmyDashboard() {
         <button class="army-tab" onclick="armyTab('raids',this)">Raids</button>
         <button class="army-tab" onclick="armyTab('boss',this)">Boss Battles</button>
         <button class="army-tab" onclick="armyTab('merchant',this)">Merchant</button>
+        <button class="army-tab" onclick="armyTab('wars',this)">Army Wars</button>
         <button class="army-tab" onclick="armyTab('allies',this)">Alliances</button>
 
       </div>
@@ -5439,7 +5533,7 @@ function renderArmyDashboard() {
         </div>
         <div class="army-card">
           <h3>Active patrols</h3>
-          <p>Recruits fight hourly and support weekly bosses. Refresh to collect up to 12 hours of patrol earnings. Every five wins grant a level up to 15. Promotions raise raid difficulty and pay.</p>
+          <p>Recruits fight hourly and support weekly bosses. Refresh to collect up to 12 hours of patrol earnings. Every five wins grant a level up to 30. Every five wars also grant a level. Elite recruits have 25% more health and attack. Promotions raise raid difficulty and pay.</p>
           ${aiCards(cmd.ai.filter(r=>r.grade>=0))}
         </div>
       </div>
@@ -5451,7 +5545,7 @@ function renderArmyDashboard() {
             <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('capacity')">Upgrade Capacity</button>
             <button class="army-btn" ${canSpend ? "" : "disabled"} ${slots>=8?"disabled":""} onclick="armyUpgrade('raid_slots')" >Raid slots ${slots}/8 · ${army.next_slot_cost?armyNumber(army.next_slot_cost)+" Treasury Tokens":"Max"}</button>
             <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('generator')">Upgrade Generator</button>
-            <button class="army-btn" ${canSpend ? "" : "disabled"} onclick="armyUpgrade('rank')">Upgrade Rank</button>
+            <button class="army-btn" ${canSpend ? "" : "disabled"} ${army.next_rank?"":"disabled"} onclick="armyUpgrade('rank')">${army.next_rank?army.next_rank+" · "+armyNumber(army.rank_cost)+" Treasury Tokens":"Prime · Max rank"}</button>
           </div>
         </div>
       </div>
@@ -5499,6 +5593,7 @@ function renderArmyDashboard() {
         </div>
       </div>
 
+      <div id="army-panel-wars" class="army-panel">Loading wars…</div>
       <div id="army-panel-allies" class="army-panel">${alliancePanel(cmd)}</div>
     `;
 
@@ -5524,6 +5619,7 @@ function armyTab(name, button=null) {
 
     if (name === "boss") v2LoadBoss();
     else v2BossStop();
+    if (name === "wars") loadWars();
     if (name === "merchant") armyLoadMerchant();
 
     if (name === "raids") { armyLoadRaidHistory(); armyResumeRaid(); }
@@ -6145,8 +6241,8 @@ V2_ACHIEVEMENTS = (
     ("raid_50", "Raids", "Raider III", "Win 50 Army raids.", 50, 250, "Raid Champion"),
     ("raid_level10", "Raids", "Ultimate Raid", "Win a level 10 raid.", 1, 150, "Conqueror"),
     ("army_join", "Army", "United", "Lead your own Army.", 1, 50, "Ally"),
-    ("army_silver", "Army", "Silver Standard", "Be a member of a Silver or Gold Army.", 1, 100, "Silver Guard"),
-    ("army_gold", "Army", "Golden Standard", "Be a member of a Gold Army.", 1, 200, "Gold Guard"),
+    ("army_silver", "Army", "Silver Standard", "Be a member of a Silver or higher Army.", 1, 100, "Silver Guard"),
+    ("army_gold", "Army", "Golden Standard", "Be a member of a Gold or higher Army.", 1, 200, "Gold Guard"),
     ("earth", "Worlds", "Earthbound", "Unlock Earth by collecting Cybertron's entire catalogue.", 1, 200, "Explorer"),
     ("mission_1", "Worlds", "On a Mission", "Claim a mission reward.", 1, 50, "Operative"),
     ("mission_10", "Worlds", "Mission Specialist", "Claim 10 mission rewards.", 10, 100, "Specialist"),
@@ -6489,8 +6585,8 @@ def v2_bounty_progress(con, pid):
 
 
 def v2_rank_progress(con, pid, rank):
-    v2_save_progress(con, pid, {"army_join": 1, "army_silver": rank in ("Silver","Gold"),
-                               "army_gold": rank == "Gold"})
+    v2_save_progress(con, pid, {"army_join": 1, "army_silver": rank in ARMY_RANKS[1:],
+                               "army_gold": rank in ARMY_RANKS[2:]})
 
 
 def v2_sync_achievements(con, pid):
@@ -7208,10 +7304,10 @@ def recruit(con, member):
             "Orion","Pulse","Quartz","Rook","Slate","Talon","Vector","Zenith") for n in [prefix+str(i) for i in range(10,20)]
             if n not in used])
         used.add(name)
-        pool = [b for k in list(BOTS)[:3+tier] for b in BOTS[k]]
-        con.execute("""INSERT INTO command_ai(army_id,callsign,specialty,level,squad)
-                       VALUES (%s,%s,%s,%s,%s)""",(aid,name,random.choice(SPECIALTIES),
-                       random.randint(1,3)+tier*3,Jsonb(random.sample(pool,5))))
+        pool = [b for k in list(BOTS)[max(0,tier-3):3+tier] for b in BOTS[k]]
+        con.execute("""INSERT INTO command_ai(army_id,callsign,specialty,level,squad,elite,personality)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s)""",(aid,name,random.choice(SPECIALTIES),
+                       random.randint(1,3)+tier*3,Jsonb(random.sample(pool,5)),random.random()<.05,random.choice(("Steady","Tactical","Bold"))))
 
 
 def ai_interval(r):
@@ -7231,6 +7327,10 @@ def settle_recruits(con, member):
         level = min(15,r["level"]+r["grade"])
         battle = new_raid_battle(level,r["squad"][-5:])
         for i,bot in enumerate(battle["bots"]):
+            if r["elite"] or r["level"]>15:
+                boost=(1.25 if r["elite"] else 1)*(1+.04*max(0,r["level"]-15))
+                bot["hp"]=bot["max_hp"]=round(bot["max_hp"]*boost)
+                bot["damage"]*=boost
             if r["specialty"]=="Defender":
                 bot["hp"]=bot["max_hp"]=round(bot["max_hp"]*1.3)
             if r["specialty"]=="Strategist":
@@ -7244,7 +7344,7 @@ def settle_recruits(con, member):
         if r["specialty"]=="Collector" and wins and len(squad)<10:
             squad = squad+[random.choice([b for b in PROFILE_STATS if b not in squad])]
         con.execute("""UPDATE command_ai SET last_run=%s,sorties=sorties+%s,wins=wins+%s,
-            earned=earned+%s,level=least(15,level+((wins+%s)/5-wins/5)),report=%s,squad=%s WHERE id=%s""",
+            earned=earned+%s,level=least(30,level+((wins+%s)/5-wins/5)),report=%s,squad=%s WHERE id=%s""",
             (r["last_run"]+due*interval,runs,wins,gain,wins,
              f"Level {level} · {wins}/{runs} wins · +{gain} Treasury Tokens",Jsonb(squad),r["id"]))
         total += gain
@@ -7363,7 +7463,207 @@ def command_view(con,m):
     claimed = con.execute("SELECT 1 FROM alliance_prizes WHERE army=%s AND cycle=%s",(aid,cycle)).fetchone()
     roster = ai_roster(con,aid,False)
     for r in roster:
+        r["stats"]=war_unit(dict(r,grade=max(0,r["grade"])))
         r["next"] = max(0,round((r["last_run"]+ai_interval(r)-time.time())/60))
         r["role"] = GRADES[r["grade"]] if r["grade"]>=0 else "Applicant"
     return {"ai":roster,"links":links,"others":others,"cycle":cycle,"claimed":bool(claimed),
             "badge":m["badge"],"tint":m["tint"],"badges":BADGES,"colors":COLORS}
+
+# V2.7 Army Wars
+@app.on_event("startup")
+def war_migration():
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(270001)")
+        if c.execute("""INSERT INTO app_migrations(migration_key) VALUES ('v27_wars')
+                      ON CONFLICT DO NOTHING RETURNING migration_key""").fetchone():
+            c.execute("""
+            ALTER TABLE armies ADD COLUMN formation JSONB, ADD COLUMN defend BOOLEAN NOT NULL DEFAULT false,
+              ADD COLUMN trophies INTEGER NOT NULL DEFAULT 0, ADD COLUMN war_wins INTEGER NOT NULL DEFAULT 0,
+              ADD COLUMN war_games INTEGER NOT NULL DEFAULT 0, ADD COLUMN pledge INTEGER REFERENCES alliances(id),
+              ADD COLUMN helper INTEGER REFERENCES command_ai(id) ON DELETE SET NULL;
+            ALTER TABLE command_ai ADD COLUMN elite BOOLEAN NOT NULL DEFAULT false,
+              ADD COLUMN personality TEXT NOT NULL DEFAULT 'Bold', ADD COLUMN battles INTEGER NOT NULL DEFAULT 0,
+              ADD COLUMN damage BIGINT NOT NULL DEFAULT 0, ADD COLUMN knockouts INTEGER NOT NULL DEFAULT 0;
+            UPDATE command_ai SET personality=(ARRAY['Bold','Steady','Tactical'])[1+id%3];
+            CREATE TABLE war_duels(id SERIAL PRIMARY KEY, attacker INTEGER REFERENCES armies(id) NOT NULL,
+              defender INTEGER REFERENCES armies(id) NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+              expires TIMESTAMPTZ NOT NULL DEFAULT now()+interval '24 hours',
+              winner INTEGER REFERENCES armies(id), report JSONB, CHECK(attacker<>defender));
+            CREATE UNIQUE INDEX war_pending ON war_duels(least(attacker,defender),greatest(attacker,defender))
+              WHERE status='pending';
+            CREATE INDEX war_home ON war_duels(attacker,id DESC);
+            CREATE INDEX war_away ON war_duels(defender,id DESC);
+            """)
+
+
+class WarOrder(BaseModel):
+    action: str
+    target: int = Field(default=0, ge=0, le=2147483647)
+    helper: int = Field(default=0, ge=0, le=2147483647)
+    bots: list[str] = []
+    ai: list[int] = []
+    defend: bool = False
+
+
+def war_check(ok, message):
+    if not ok:
+        raise HTTPException(409,message)
+
+
+def war_unit(r):
+    scale=(1+r["level"]*.065+r["grade"]*.15)*(1.25 if r["elite"] else 1)
+    return dict(name=r["callsign"],ai=r["id"],skill=r["personality"],
+                hp=round(180*scale*(1.35 if r["personality"]=="Steady" else 1)),
+                atk=round(40*scale*(1.25 if r["personality"]=="Bold" else 1)))
+
+
+def war_team(c,a,formation):
+    war_check(formation,"Both commanders need a saved formation.")
+    bots,ids=formation["bots"],formation["ai"]
+    war_check(len(bots)==len(ids)==3 and any(bots+ids),"Select at least one fighter.")
+    owned={x["transformer"]:x["quantity"] for x in c.execute(
+        "SELECT transformer,quantity FROM collection WHERE player_id=%s ORDER BY transformer FOR UPDATE",
+        (a["creator_id"],)).fetchall()}
+    recruits={r["id"]:r for r in ai_roster(c,a["id"])}
+    lanes=[[],[],[]]
+    for lane,name,i in zip(lanes,bots,ids):
+        if name:
+            war_check(name in PROFILE_STATS and owned.get(name,0)>=bots.count(name),"Check the copies owned in each formation.")
+            strength,speed,intel,armor,power=PROFILE_STATS[name]
+            scale=RAID_STRENGTH[rarity_of(name)]
+            lane.append(dict(name=name,hp=round((130+armor*6+strength*2)*scale),
+                             atk=round((23+power+strength+speed*.5+intel*.5)*scale)))
+        if i:
+            war_check(i in recruits and ids.count(i)==1,"Select each active recruit only once. Check both formations.")
+            lane.append(war_unit(recruits[i]))
+    return lanes
+
+
+def war_backup(c,aid):
+    return c.execute("""SELECT r.*,a.name AS ally FROM alliances l JOIN armies a
+        ON a.pledge=l.id AND a.id IN(l.sender,l.recipient)
+        JOIN command_ai r ON r.id=a.helper AND r.army_id=a.id AND r.grade>=0
+        WHERE l.status='active' AND %s IN(l.sender,l.recipient) AND a.id<>%s
+        ORDER BY r.level DESC,r.id LIMIT 1""",(aid,aid)).fetchone()
+
+
+def war_fight(c,armies,duel):
+    teams=[]
+    for a in armies:
+        lanes=war_team(c,a,a["formation"])
+        ally=war_backup(c,a["id"])
+        if ally:
+            unit=war_unit(ally)
+            unit["name"]+=" · "+ally["ally"]
+            min(lanes,key=lambda lane:sum(u["hp"] for u in lane)).append(unit)
+        teams.append(lanes)
+    scores=[0,0]
+    for pair in zip(*teams):
+        for team in pair:
+            for u in team:
+                u.update(start=u["hp"],dealt=0,kos=0)
+        # Simultaneous volleys allow a last hit on both sides.
+        for turn in range(60):
+            alive=[[u for u in side if u["hp"]>0] for side in pair]
+            if not all(alive):
+                break
+            for side in (0,1):
+                for u in alive[side]:
+                    target=next((t for t in alive[1-side] if t["hp"]),None)
+                    if target:
+                        crit=u.get("skill")=="Tactical" and turn%3==0
+                        hit=min(target["hp"],u["atk"]*(2 if crit else 1))
+                        target["hp"]-=hit
+                        u["dealt"]+=hit
+                        u["kos"]+=int(not target["hp"])
+        hp=[sum(u["hp"] for u in side) for side in pair]
+        if hp[0]!=hp[1]:
+            scores[int(hp[1]>hp[0])]+=1
+        for side in pair:
+            for u in side:
+                if "ai" in u:
+                    c.execute("""UPDATE command_ai SET damage=damage+%s,knockouts=knockouts+%s,
+                        battles=battles+1,level=least(30,level+((battles+1)%%5=0)::int) WHERE id=%s""",
+                        (u["dealt"],u["kos"],u["ai"]))
+    winner=None if scores[0]==scores[1] else armies[int(scores[1]>scores[0])]
+    wid=winner["id"] if winner else None
+    war_check(c.execute("""UPDATE war_duels SET status='done',report=%s,winner=%s,expires=now()+interval '24 hours'
+                WHERE id=%s AND status='pending' RETURNING id""",
+                (Jsonb(dict(teams=teams,scores=scores)),wid,duel)).fetchone(),"War already settled.")
+    c.execute("UPDATE armies SET war_games=war_games+1 WHERE id IN (%s,%s)",tuple(a["id"] for a in armies))
+    if winner:
+        c.execute("UPDATE armies SET trophies=trophies+25,war_wins=war_wins+1 WHERE id=%s",(wid,))
+        c.execute("UPDATE players SET army_tokens=army_tokens+100 WHERE id=%s",(winner["creator_id"],))
+    return {"message":f"{winner['name']} wins! +25 trophies and 100 personal Army Tokens." if winner else "Draw. No rewards."}
+
+
+@app.post("/api/v1/armies/wars")
+def war_action(data: WarOrder,player=Depends(current_player)):
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(270002)")
+        m=require_army(c,player["id"])
+        require_army_leader(m)
+        aid=m["army_id"]
+        act=data.action
+        target=data.target
+        c.execute("UPDATE war_duels SET status='expired' WHERE status='pending' AND expires<=now()")
+        if act in ("save","pledge"):
+            a=c.execute("SELECT * FROM armies WHERE id=%s FOR UPDATE",(aid,)).fetchone()
+            if act=="save":
+                form=dict(bots=data.bots,ai=data.ai)
+                war_team(c,a,form)
+                c.execute("UPDATE armies SET formation=%s,defend=%s WHERE id=%s",(Jsonb(form),data.defend,aid))
+                return {"message":"Formation saved."}
+            if target:
+                war_check(c.execute("""SELECT id FROM alliances WHERE id=%s AND status='active'
+                    AND %s IN(sender,recipient)""",(target,aid)).fetchone()
+                    and data.helper in [x["id"] for x in ai_roster(c,aid)],"Choose an active ally and recruit.")
+            c.execute("UPDATE armies SET pledge=%s,helper=%s WHERE id=%s",(target or None,data.helper if target else None,aid))
+            return {"message":"Reinforcements updated."}
+        if act=="challenge":
+            ids=[aid,target]
+        else:
+            d=c.execute("SELECT * FROM war_duels WHERE id=%s AND status='pending' FOR UPDATE",(target,)).fetchone()
+            war_check(d and aid in (d["attacker"],d["defender"]),"Challenge unavailable.")
+            if act=="close":
+                c.execute("UPDATE war_duels SET status='closed' WHERE id=%s",(target,))
+                return {"message":"Challenge closed."}
+            war_check(act=="accept" and d["defender"]==aid,"Only the defender may accept.")
+            ids=[d["attacker"],aid]
+        rows=c.execute("SELECT * FROM armies WHERE id IN (%s,%s) AND NOT retired ORDER BY id FOR UPDATE",tuple(ids)).fetchall()
+        war_check(len(rows)==2,"Select another army.")
+        armies=sorted(rows,key=lambda a:ids.index(a["id"]))
+        war_check(not c.execute("""SELECT id FROM alliances WHERE status='active' AND %s IN(sender,recipient)
+                       AND %s IN(sender,recipient)""",tuple(ids)).fetchone(),"Allies cannot fight each other.")
+        if act=="challenge":
+            war_team(c,armies[0],armies[0]["formation"])
+            war_check(not c.execute("""SELECT id FROM war_duels WHERE attacker IN (%s,%s) AND defender IN (%s,%s)
+                AND status IN ('pending','done') AND expires>now()""",tuple(ids*2)).fetchone(),"Challenge pending or on 24h cooldown.")
+            target=c.execute("INSERT INTO war_duels(attacker,defender) VALUES(%s,%s) RETURNING id",tuple(ids)).fetchone()["id"]
+            if armies[1]["defend"]:
+                try:
+                    war_team(c,armies[1],armies[1]["formation"])
+                except HTTPException:
+                    # Trades and dismissals can invalidate a saved defence.
+                    c.execute("UPDATE armies SET defend=false WHERE id=%s",(ids[1],))
+                    return {"message":"Their lineup changed. Challenge sent for manual acceptance."}
+            if not armies[1]["defend"]:
+                return {"message":"Challenge sent. They have 24 hours to accept."}
+        return war_fight(c,armies,target)
+
+
+@app.get("/api/v1/armies/wars")
+def war_view(player=Depends(current_player)):
+    with db() as c:
+        aid=require_army(c,player["id"])["army_id"]
+        a=c.execute("SELECT formation,defend,pledge,helper FROM armies WHERE id=%s",(aid,)).fetchone()
+        a["backup"]=war_backup(c,aid)
+        a["board"]=c.execute("""SELECT id,name,rank,trophies,war_games,war_wins,defend FROM armies
+            WHERE NOT retired ORDER BY trophies DESC,war_wins DESC,id""").fetchall()
+        a["pending"]=c.execute("""SELECT id,attacker,defender,ceil(extract(epoch FROM expires-now())/60)::int AS minutes
+            FROM war_duels WHERE %s IN(attacker,defender) AND status='pending' AND expires>now() ORDER BY id DESC""",(aid,)).fetchall()
+        a["history"]=c.execute("""SELECT id,attacker,defender,winner,report FROM war_duels
+            WHERE %s IN(attacker,defender) AND status='done' ORDER BY expires DESC LIMIT 10""",(aid,)).fetchall()
+        a["cool"]=c.execute("""SELECT attacker,defender,ceil(extract(epoch FROM expires-now())/60)::int AS minutes
+            FROM war_duels WHERE %s IN(attacker,defender) AND status='done' AND expires>now()""",(aid,)).fetchall()
+        return a
