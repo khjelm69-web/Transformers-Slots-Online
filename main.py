@@ -15,18 +15,16 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import Request, Response, FastAPI, HTTPException, Depends
 from fastapi.responses import HTMLResponse, FileResponse
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.7
+# TRANSFORMERS SLOTS ONLINE V2.8
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
-security = HTTPBearer()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 
@@ -515,9 +513,29 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def current_player(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-):
+def web_cookie(request):
+    return "ts_dev" if request.url.hostname in ("127.0.0.1","localhost","::1","testserver") else "__Host-ts"
+
+
+def access_key(request):
+    auth=request.headers.get("authorization","")
+    if auth.lower().startswith("bearer "):
+        return auth[7:]
+    # Cookie authentication is only available to the same-origin game client.
+    if request.headers.get("x-ts-game")=="1" and request.headers.get("sec-fetch-site","same-origin")=="same-origin":
+        return request.cookies.get(web_cookie(request),"")
+    return ""
+
+
+def clear_cookie(request,response):
+    name=web_cookie(request)
+    response.delete_cookie(name,path="/",secure=name.startswith("__Host-"),httponly=True,samesite="strict")
+
+
+def current_player(request: Request):
+    key=access_key(request)
+    if not key:
+        raise HTTPException(401,"Sign in to play.")
 
     with db() as con:
 
@@ -534,7 +552,7 @@ def current_player(
             WHERE t.token_hash = %s
             AND t.expires_at > %s
         """, (
-            token_hash(credentials.credentials),
+            token_hash(key),
             time.time()
         )).fetchone()
 
@@ -544,6 +562,9 @@ def current_player(
             "Invalid or expired login. Please log in again."
         )
 
+    expected=request.headers.get("x-ts-player")
+    if expected and expected!=str(player["id"]):
+        raise HTTPException(409,"Your signed-in account changed. Reload the game.")
     return player
 
 
@@ -554,6 +575,10 @@ def current_player(
 class AccountRequest(BaseModel):
     username: str = Field(min_length=3, max_length=20)
     password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(AccountRequest):
+    remember: bool = False
 
 
 class QuizSubmit(BaseModel):
@@ -727,7 +752,10 @@ def register(data: AccountRequest):
 
 
 @app.post("/api/v1/auth/login")
-def login(data: AccountRequest):
+def login(data: LoginRequest, request: Request, response: Response):
+    web=request.headers.get("x-ts-game")=="1"
+    ttl=30*86400 if data.remember else 12*3600
+    response.headers["Cache-Control"]="no-store"
 
     with db() as con:
 
@@ -751,11 +779,18 @@ def login(data: AccountRequest):
         """, (
             token_hash(token),
             player["id"],
-            time.time() + 30 * 86400
+            time.time()+ttl
         ))
 
+        if web and access_key(request):
+            con.execute("DELETE FROM tokens WHERE token_hash=%s",(token_hash(access_key(request)),))
+
+    if web:
+        name=web_cookie(request)
+        response.set_cookie(name,token,httponly=True,secure=name.startswith("__Host-"),samesite="strict",
+                            path="/",max_age=ttl if data.remember else None)
     return {
-        "token": token,
+        **({} if web else {"token":token}),
         "player": {
             "id": player["id"],
             "username": player["username"],
@@ -765,17 +800,16 @@ def login(data: AccountRequest):
 
 
 @app.post("/api/v1/auth/logout")
-def logout(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-):
-
-    with db() as con:
-        con.execute("""
-            DELETE FROM tokens
-            WHERE token_hash = %s
-        """, (token_hash(credentials.credentials),))
-
-    return {"message": "Logged out"}
+def logout(request: Request,response: Response):
+    key=access_key(request)
+    if key:
+        with db() as con:
+            owner=con.execute("SELECT player_id FROM tokens WHERE token_hash=%s",(token_hash(key),)).fetchone()
+            if owner and request.headers.get("x-ts-player",str(owner["player_id"]))!=str(owner["player_id"]):
+                raise HTTPException(409,"Your signed-in account changed. Reload the game.")
+            con.execute("DELETE FROM tokens WHERE token_hash=%s",(token_hash(key),))
+        clear_cookie(request,response)
+    return {"message":"Logged out"}
 
 
 @app.get("/api/v1/player/me")
@@ -2028,13 +2062,14 @@ th,td{padding:8px 5px}
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.7</span></h1>
+<h1>Transformers Slots <span class="version">v2.8</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
 <div id="accountBar">
 <span id="usernameDisplay"></span>
 <span>Energon: <strong id="energonDisplay">0</strong></span>
+<button class="secondary" onclick="showPage('settings')">Account</button>
 <button class="secondary" onclick="logout()">Log out</button>
 </div>
 
@@ -2067,6 +2102,7 @@ th,td{padding:8px 5px}
 <input id="loginUsername" maxlength="20" autocomplete="username">
 <label>Password</label>
 <input id="loginPassword" type="password" autocomplete="current-password">
+<label class="remember28"><input id="remember28" type="checkbox"> Remember me for 30 days on this device</label>
 <button onclick="login()">Log in</button>
 
 <hr style="border-color:#294a69;margin:25px 0">
@@ -2079,6 +2115,30 @@ th,td{padding:8px 5px}
 <button onclick="register()">Create account</button>
 </section>
 
+
+<section id="settings" class="panel">
+  <h2>Account</h2>
+  <div class="card"><h3 id="signedAs"></h3>
+    <p>Use Remember me at login to stay signed in on a trusted device for up to 30 days. Log out to end this session.</p>
+    <button class="secondary" onclick="logout()">Log out of this device</button>
+  </div>
+  <div class="card"><h3>Delete account</h3>
+    <p>This permanently removes your profile, collection, Army, balances and progress. Other players get their pending trade offers back. Shared battle results may remain without your name.</p>
+    <button class="danger28" onclick="openDelete()">Delete account</button>
+  </div>
+  <dialog id="deleteDialog" aria-labelledby="deleteHeading">
+    <h2 id="deleteHeading">Permanently delete your account?</h2>
+    <p>This cannot be undone. You will be signed out on every device.</p>
+    <form id="deleteForm" onsubmit="event.preventDefault();removeSelf()">
+      <label>Username <strong id="matchName"></strong><input id="deleteName" autocomplete="off" maxlength="20" required></label>
+      <label>Current password<input id="deletePassword" type="password" autocomplete="current-password" maxlength="128" required></label>
+      <label>Type DELETE to confirm<input id="deleteWord" autocomplete="off" pattern="DELETE" required></label>
+      <p role="alert" id="deleteError"></p>
+      <button class="secondary" type="button" onclick="document.getElementById('deleteDialog').close()" autofocus>Cancel</button>
+      <button class="danger28" id="deleteSubmit" type="submit">Permanently delete my account</button>
+    </form>
+  </dialog>
+</section>
 
 <section id="home" class="panel">
 <h2>Command Centre</h2>
@@ -2126,6 +2186,7 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 2.8 · The Boss Update</h3><p>Fight with up to eight Transformers and your AI recruits. Invite allies, take on eight difficulties and join the weekly World Boss. Spend Boss Tokens at the Boss Shop. Find five rotating Transformers and new supplies at the Merchant.</p><p>Optional 30-day sign-in and account deletion are now available.</p></div>
     <div class="card"><h3>UPDATE 2.7 · Army Wars</h3><p>Challenge other commanders in three lanes, reinforce allies and climb the trophy leaderboard. Train recruits to level 30, scout elite applicants and advance from Gold to Prime.</p></div>
     <div class="card"><h3>UPDATE 2.6 · Army Command</h3><p>Lead your own Army. Recruit AI squads, promote your officers and join weekly operations with allied players. Former members keep their upgrades and receive a share of their old Treasury.</p></div>
     <div class="card"><h3>UPDATE 2.5 · The Raid Update</h3><p>Deploy up to eight bots across five lanes. Fight enemy Transformers in 15 levels with 30 FPS animation. Each rarity gains 50% raid attack damage over the previous tier. Level 15 fields a Legendary in every lane. Win on levels 11–15 for a 5% chance at a Matrix Core. Exchange three in Armies → Raids for 2,500 personal Army Tokens or 2,500 Energon.</p></div>
@@ -2309,7 +2370,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.7</footer>
+<footer>Transformers Slots Online • V2.8</footer>
 
 
 <script>
@@ -2318,6 +2379,7 @@ const API = "/api/v1";
 
 let token = localStorage.getItem("transformers_token") || "";
 let currentUsername = "";
+let sessionPlayerId=0;
 let currentCollection = [];
 let quizSession = null;
 
@@ -2337,9 +2399,10 @@ function clearMessage() {
 
 async function api(path, method="GET", body=null) {
 
-    const headers = {};
+    const headers = {"X-TS-Game":"1"};
 
-    if (token) headers.Authorization = "Bearer " + token;
+    if(sessionPlayerId && !path.startsWith("/auth/login"))headers["X-TS-Player"]=String(sessionPlayerId);
+    if (token && path!=="/auth/login") headers.Authorization = "Bearer " + token;
 
     if (body !== null) headers["Content-Type"] = "application/json";
 
@@ -2437,10 +2500,12 @@ async function login() {
     }
 
     try {
-        const d = await api("/auth/login", "POST", {username, password});
-
-        token = d.token;
-        localStorage.setItem("transformers_token", token);
+        const remember=document.getElementById("remember28").checked;
+        const d=await api("/auth/login","POST",{username,password,remember});
+        token="";
+        localStorage.removeItem("transformers_token");
+        document.getElementById("loginPassword").value="";
+        document.getElementById("registerPassword").value="";
 
         await refreshPlayer();
         message("Welcome back, " + d.player.username + "!");
@@ -2469,6 +2534,7 @@ async function register() {
 
         document.getElementById("loginUsername").value = username;
         document.getElementById("loginPassword").value = password;
+        document.getElementById("registerPassword").value="";
 
     } catch (e) {
         message(e.message);
@@ -2481,6 +2547,8 @@ async function refreshPlayer() {
     const p = await api("/player/me");
 
     currentUsername = p.username;
+    sessionPlayerId=p.id;
+    document.getElementById("signedAs").textContent="Signed in as "+currentUsername;
 
     document.getElementById("usernameDisplay").textContent = p.username;
     document.getElementById("homeUsername").textContent = p.username;
@@ -2504,27 +2572,10 @@ async function logout() {
 
     try {
         await api("/auth/logout", "POST", {});
-    } catch (e) {}
-
-    token = "";
-    currentUsername = "";
-
+    } catch (e) {message("Log out failed. Please retry when connected.");return;}
     localStorage.removeItem("transformers_token");
-
-    closeProfile();
-
-    document.getElementById("accountBar").style.display = "none";
-    document.getElementById("navigation").style.display = "none";
-
-    document.querySelectorAll(".panel").forEach(p => {
-        p.classList.remove("active");
-    });
-
-    document.getElementById("login").classList.add("active");
-
-    message("You have logged out.");
+    location.replace("/");
 }
-
 
 async function claimHourly() {
 
@@ -3494,18 +3545,36 @@ function escapeHTML(v) {
 }
 
 
-async function startApp() {
 
-    if (!token) return;
-
-    try {
-        await refreshPlayer();
-    } catch (e) {
-        token = "";
+function openDelete(){
+    const dialog=document.getElementById("deleteDialog");
+    document.getElementById("matchName").textContent="("+currentUsername+")";
+    document.getElementById("deleteError").textContent="";
+    dialog.onclose=()=>document.getElementById("deleteForm").reset();
+    dialog.showModal();
+}
+async function removeSelf(){
+    const el=id=>document.getElementById(id);
+    if(el("deleteSubmit").disabled)return;
+    el("deleteSubmit").disabled=true;
+    try{
+        await api("/auth/delete-account","POST",{username:el("deleteName").value,
+            password:el("deletePassword").value,confirmation:el("deleteWord").value});
+        el("deleteDialog").close();
+        localStorage.removeItem("aurora24:"+currentUsername);
         localStorage.removeItem("transformers_token");
-    }
+        location.replace("/");
+    }catch(err){
+        el("deletePassword").value="";
+        el("deleteError").textContent=err.message;
+    }finally{el("deleteSubmit").disabled=false}
 }
 
+async function startApp(){
+    try{await refreshPlayer()}catch(e){
+        if(token)message(e.message);
+    }
+}
 
 // V2.0 interface. All rules and rewards are enforced by the backend.
 let v2BossTimer = null;
@@ -3741,61 +3810,293 @@ async function v2VisitHangar(username) {
     try{const d=await api("/hangars/visit/"+encodeURIComponent(username));if(user===currentUsername&&v2Active("hangars"))el.innerHTML=v2HangarCard(d.hangar);}catch(e){v2Error(el,e);}
 }
 function v2BossVisible(){return v2Active("page-armies")&&armyCurrentTab==="boss"&&document.getElementById("v2-boss-content");}
-function v2BossStop(){clearTimeout(v2BossTimer);v2BossTimer=null;v2BossRequest++;}
-async function v2LoadBoss(silent=false) {
-    if(!v2BossVisible())return;
-    const user=currentUsername, request=++v2BossRequest,el=document.getElementById("v2-boss-content");
+
+const siegeHue=u=>u.ai?"#60edbc":({Common:"#80cfff",Rare:"#5e9bff",Epic:"#cd9aff",Legendary:"#ffcc62",Mythic:"#ff667f",Godly:"#7bf8ff"})[u.rarity]||"#8ccff7";
+let siegeMode="army",siegeFrame=0,siegePick=null,siegeTier=0,siegeOwner="";
+function v2BossStop(){
     clearTimeout(v2BossTimer);
-    if(!silent)el.textContent="Loading shared encounter...";
-    try {
-        const d=await api("/armies/boss");
-        if(request!==v2BossRequest||user!==currentUsername||!v2BossVisible())return;
+    cancelAnimationFrame(siegeFrame);
+    v2BossRequest++;
+}
+function siegeSelection(){
+    const all=[...document.querySelectorAll("#siegePick select")];
+    if(all.length)siegePick=all.map(s=>s.value);
+    return (siegePick||[]).filter(Boolean);
+}
+function siegeModeSet(mode){
+    siegeSelection();siegeMode=mode;v2LoadBoss();
+}
+async function v2LoadBoss(silent=false){
+    if(!v2BossVisible())return;
+    const request=++v2BossRequest,root=document.getElementById("v2-boss-content"),user=currentUsername;
+    clearTimeout(v2BossTimer);
+    if(!silent&&!root.childElementCount)root.textContent="Contacting command…";
+    try{
+        const d=await api("/armies/siege");
+        if(!v2BossVisible()||user!==currentUsername||request!==v2BossRequest)return;
+        if(siegeOwner!==user){siegePick=null;siegeOwner=user;siegeTier=0;siegeMode="army"}
         v2BossData=d;
-        v2RenderBoss(d);
-        if(d.status==="running")v2BossTimer=setTimeout(()=>v2LoadBoss(true),5000);
-        if(d.status==="victory"){
-            const balances=await api("/armies/me");
-            if(user===currentUsername&&request===v2BossRequest&&v2BossVisible()){
-                const t=document.getElementById("army-personal-total");if(t)t.textContent=v2N(balances.army_tokens);
-            }
+        const b=d[siegeMode];
+        document.getElementById("bossTotal").textContent=armyNumber(d.wallet.boss_tokens);
+        document.getElementById("army-personal-total").textContent=armyNumber(d.wallet.army_tokens);
+        if(!silent||!document.getElementById("siegeLive")||!b?.active)renderSiege(d);
+        else renderLive(d);
+        if(b?.active)v2BossTimer=setTimeout(()=>v2LoadBoss(true),b.me&&!b.me.finished?1100:4000);
+        else if(d.legacy?.status==="running"&&siegeMode==="army")v2BossTimer=setTimeout(()=>v2LoadBoss(true),30000);
+    }catch(e){
+        if(request===v2BossRequest){
+            if(silent){armyNotice(e.message,true);v2BossTimer=setTimeout(()=>v2LoadBoss(true),4000)}
+            else root.textContent=e.message;
         }
-    }catch(e){if(user===currentUsername&&request===v2BossRequest&&v2BossVisible())v2Error(el,e);}
-}
-function v2RenderBoss(d) {
-    const root=document.getElementById("v2-boss-content");if(!root)return;
-    const c=d.combat;
-    const health=c?c.boss_hp:d.boss.health;
-    let html='<div class="card v2-boss-header"><h3>'+v2E(d.boss.name)+'</h3><p>'+v2E(d.status.toUpperCase())+' · '+v2E(d.cycle.slice(2))+' UTC week</p>'+
-        '<p>Shared health: '+v2N(health)+' / '+v2N(d.boss.health)+'</p>'+v2Bar(health,d.boss.health)+
-        '<p>Reward: '+v2N(d.reward)+' personal Army Tokens for each winning participant.</p>'+
-        (d.status==="running"?'<p>Time remaining: '+Math.floor(d.remaining/3600)+'h '+Math.floor(d.remaining%3600/60)+'m</p>':'')+'</div>';
-    if(d.status==="preparing"){
-        html+='<div class="card"><h3>Prepare your team</h3><p>Choose exactly five owned Transformers, regardless of your raid-slot upgrade. Every submitted team fights from the same start time.</p><div class="v2-grid">'+
-            Array.from({length:5},(_,i)=>'<label>Transformer '+(i+1)+'<select class="v2-boss-select"><option value="">Choose</option>'+d.owned.map(b=>'<option value="'+v2E(b.transformer)+'" '+(d.my_team[i]===b.transformer?'selected':'')+'>'+v2E(b.transformer)+' (owned '+b.quantity+')</option>').join("")+'</select></label>').join("")+
-            '</div><button onclick="v2SubmitBoss()">Submit / update team</button><p>'+d.teams.length+' teams submitted · '+(d.teams.length*5)+' Transformers ready</p>'+
-            d.teams.map(t=>'<p><strong>'+v2E(t.username)+'</strong>: '+t.team.map(v2E).join(", ")+'</p>').join("")+
-            (d.role==="Leader"?'<button onclick="v2StartBoss()">Start 24-hour boss battle</button>':'<p>Waiting for the Army Leader to start.</p>')+'</div>';
-    }else if(c){
-        const byMember={};c.fighters.forEach(b=>(byMember[b.player_id]??=[]).push(b));
-        html+='<div class="card"><h3>'+c.fighters.filter(b=>b.hp>0).length+' / '+c.fighters.length+' Transformers active</h3><p>All participating teams attack the same boss automatically.</p>'+
-            Object.values(byMember).map(team=>'<details '+(d.status==="running"?'':'open')+'><summary>'+v2E(team[0].username)+' · '+v2N(team.reduce((sum,b)=>sum+b.damage,0))+' damage</summary><div class="v2-grid">'+team.map(b=>'<div class="v2-tile"><strong>'+v2E(b.name)+'</strong>'+v2Bar(b.hp,b.max_hp)+'<small>'+ (b.hp>0?v2N(b.hp)+' health':'Defeated')+' · '+v2N(b.damage)+' damage</small></div>').join("")+'</div></details>').join("")+'</div>';
-        if(d.status!=="running")html+='<p>'+(d.status==="victory"?'Boss defeated! Eligible participants have received their reward.':'The battle ended in defeat. All your Transformers remain in your collection.')+'</p><p>Next battle can start after '+v2E(new Date(d.next_start*1000).toLocaleString())+'.</p>';
     }
-    html+='<h3>Boss history</h3>'+(d.history.length?d.history.map(h=>'<details class="card"><summary>'+v2E(h.name)+' · '+v2E(h.status)+'</summary><p>'+v2E(h.cycle.slice(2))+' · '+h.participants+' members · '+h.transformers+' Transformers · '+v2N(h.damage)+' damage · '+h.reward_each+' tokens each</p>'+h.teams.map(t=>'<p>'+v2E(t.username)+': '+t.bots.map(v2E).join(", ")+'</p>').join("")+'</details>').join(""):'<p>No completed boss battles yet.</p>');
-    root.innerHTML=html;
 }
-async function v2SubmitBoss(){
+function autoSiege(){
+    const picks=[];
+    for(const r of armyData.army.roster){
+        for(let j=0;j<r.quantity&&picks.length<8;j++)picks.push(r.transformer)
+    }
+    siegePick=picks;
+    renderSiege(v2BossData);
+}
+async function siegeSend(action,target=0,tier=siegeTier){
     if(v2BossBusy||!v2BossData)return;
-    const team=[...document.querySelectorAll(".v2-boss-select")].map(x=>x.value);
-    if(team.length!==5||team.some(x=>!x)){armyNotice("Choose all five Transformers.",true);return;}
+    const d=v2BossData,team=siegeSelection();
+    if(["join","save","start","world"].includes(action)&&!team.length)return armyNotice("Choose at least one Transformer.",true);
+    const ready=d.invites.filter(i=>i.host===armyData.army.id&&i.ready);
+    const warn={
+        start:"Launch "+d.tiers[tier].name+" with "+ready.length+" ready allies? This uses your weekly attempt. Unanswered invitations will close.",
+        world:"Use today's World Boss attack with this team?",
+        join:"Commit this team to "+d.tiers[tier].name+"? Your ally can start the fight while you are offline and use your weekly Army attempt."
+    };
+    if(warn[action]&&!confirm(warn[action]))return;
     v2BossBusy=true;
-    try{const d=await api("/armies/boss/team","POST",{battle_id:v2BossData.id,team});await v2LoadBoss();armyNotice(d.message);}catch(e){armyNotice(e.message,true);}finally{v2BossBusy=false;}
+    try{
+        const r=await api("/armies/siege","POST",{action,team,target,tier,cycle:d.cycle,day:d.day});
+        await v2LoadBoss();
+        armyNotice(r.message);
+    }catch(err){armyNotice(err.message,true)}
+    finally{v2BossBusy=false}
 }
-async function v2StartBoss(){
-    if(v2BossBusy||!v2BossData||!confirm("Start the shared boss battle now? Team submission will close."))return;
-    v2BossBusy=true;
-    try{const d=await api("/armies/boss/start","POST",{battle_id:v2BossData.id});await v2LoadBoss();armyNotice(d.message);}catch(e){armyNotice(e.message,true);}finally{v2BossBusy=false;}
+function siegeLineup(d){
+    const esc=armyEscape;
+    const roster=armyData.army.roster;
+    if(!roster.length)return '<p>Open a capsule in Slots to collect your first Transformer.</p>';
+    if(!siegePick)siegePick=d.wallet.siege_team.length?d.wallet.siege_team:(d.legacy?.my_team||[]);
+    return `<div class="siegeSplit"><h3>Strike team</h3><button class="army-btn" onclick="autoSiege()">Auto-fill strongest</button></div>
+    <p class="army-muted">Choose 1 to 8 owned Transformers. Each copy fills one slot. The two highest-level recruits join automatically.</p>
+    <div class="siegePicks" id="siegePick">${Array.from({length:8},(_,i)=>`<label>Slot ${i+1}<select onchange="siegeSelection()">
+        <option value="">Empty</option>${roster.map(r=>`<option value="${esc(r.transformer)}" ${r.transformer===siegePick[i]?"selected":""}>${esc(r.transformer)} ×${r.quantity} · ${esc(r.rarity)}</option>`).join("")}
+        </select></label>`).join("")}</div>
+    <p>${d.ai.length?"AI support · "+d.ai.map(r=>esc(r.callsign)+" Lv "+r.level).join(" + "):"No active recruits yet."}</p>
+    <button class="army-btn" onclick="siegeSend('save')">Save team</button>`;
 }
+function renderSiege(d){
+    cancelAnimationFrame(siegeFrame);
+    const root=document.getElementById("v2-boss-content"),esc=armyEscape;
+    const a=armyData.army,world=siegeMode==="world",b=d[siegeMode],active=b?.me&&!b.me.finished;
+    const out=d.invites.filter(x=>x.host===a.id),inc=d.invites.filter(x=>x.guest===a.id);
+    const committed=inc.find(i=>i.ready),allies=a.command.links.filter(x=>x.status==="active");
+    if(out.length)siegeTier=out[0].tier;
+    const tier=d.tiers[siegeTier],canFight=world?b.hp>0&&b.me?.period!==d.day&&!active:d.available&&!committed;
+    const button=(label,action,arg=0,diff=siegeTier)=>`<button class="army-btn" onclick="siegeSend('${action}',${arg},${diff})">${label}</button>`;
+    const prep=world?"":`<div class="siegeSplit"><h3>${esc(d.army_name)}</h3><span>Weekly encounter</span></div>
+        <label>Difficulty<select id="siegeTier" ${out.length?"disabled":""} onchange="siegeSelection();siegeTier=Number(this.value);renderSiege(v2BossData)">
+        ${d.tiers.map((t,i)=>`<option value="${i}" ${i===siegeTier?"selected":""}>${t.name} · ${t.rank} recommended</option>`).join("")}</select></label>
+        <div class="siegeBrief"><b>${armyNumber(tier.hp)} HP</b><b>${tier.attack} ATK</b><b>${tier.reward} Boss Tokens</b></div>
+        <p>Win to earn 1,000 personal Army Tokens plus the Boss Tokens shown. A defeat with damage earns 5 Boss Tokens. One battle every seven days.</p>`;
+    let invitations="";
+    if(!world&&d.available){
+        invitations=`<h3>Alliance support</h3>
+        ${!allies.length?"<p>Fight solo or form an alliance to invite another Army.</p>":""}
+        ${inc.map(i=>`<div class="war-row"><div>${esc(i.sender)} · ${d.tiers[i.tier].name}<small>${i.ready?"Team committed · Waiting for host":"Incoming invitation"}</small></div>
+        ${!committed&&!out.length?button("Join with team","join",i.host,i.tier):""}${button(i.ready?"Leave team":"Decline","decline",i.host)}</div>`).join("")}
+        ${committed?"":allies.map(l=>{
+            const inv=out.find(x=>x.guest===l.other);
+            return `<div class="war-row"><div>${esc(l.name)}<small>${inv?(inv.ready?"Ready":"Invited"):"Available to invite"}</small></div>
+            ${button(inv?"Withdraw invitation":"Invite ally",inv?"withdraw":"invite",l.other)}</div>`
+        }).join("")}
+        ${out.length?"<p>Refresh to check who is ready. Withdraw invitations to change difficulty.</p>":""}`;
+    }
+    const old=d.legacy;
+    const legacy=!world&&old?.status==="running"?`<div class="card"><h3>Ongoing V2.7 battle · ${esc(old.boss.name)}</h3>
+        ${v2Bar(old.combat.boss_hp,old.boss.health)}${Math.ceil(old.remaining/60)} minutes left · Original reward of ${old.reward} Army Tokens.</div>`:"";
+    root.innerHTML=`<section class="army-card">
+      <div class="army-actions">
+        <button class="army-btn ${world?"":"primary"}" aria-pressed="${!world}" onclick="siegeModeSet('army')">Army Boss</button>
+        <button class="army-btn ${world?"primary":""}" aria-pressed="${world}" onclick="siegeModeSet('world')">World Boss</button>
+        <button class="army-btn" onclick="v2LoadBoss()">Refresh Boss</button>
+      </div>
+      ${legacy}
+      ${!world&&canFight?prep:""}
+      <div id="siegeLive"></div>
+      ${world?`<h3>World milestones</h3><p>One attack per UTC day, shared health all week. Each damaging strike pays 10 Boss Tokens when it ends. Contributors earn each unlocked milestone once. Resets ${esc(d.reset)} UTC.</p>
+        <div class="siegeBrief">${d.milestones.map(([step,bonus])=>`<b>${b.grants.some(x=>x.step===step)?"✓ ":""}${step}% HP · +${bonus}</b>`).join("")}</div>`:""}
+      ${canFight?`<p class="army-muted">Combat lasts up to 60 seconds and continues if you leave the page.</p>${siegeLineup(d)}`:""}
+      ${invitations}
+      ${canFight&&a.roster.length?`<button class="siegeLaunch" onclick="siegeSend('${world?"world":"start"}')">${world?"Attack World Boss":"Start Army Boss"}</button>`:""}
+      ${world&&!canFight&&!active&&b.hp?"<p>Daily attack used. Next attack at 00:00 UTC.</p>":""}
+      ${!world&&!d.available&&!active?"<p>Next Army attempt · "+esc(new Date(d.cooldown*1000).toLocaleString())+"</p>":""}
+      <details><summary>Boss phases &amp; abilities</summary>
+      <p>75% HP · The boss uses its special attack every five seconds.</p>
+      <p>50% HP · Drones intercept shots and fire back until destroyed.</p>
+      <p>25% HP · Rage increases attack damage by 65%.</p>
+      <p>10% HP · The boss unleashes a final blast against all fighters.</p></details>
+      ${!world?`<details><summary>Army battle history</summary>
+        ${d.history.map(h=>`<p>${esc(h.cycle.slice(2))} · ${esc(h.name)} · ${d.tiers[h.tier].name} · ${esc(h.status)} · ${armyNumber(h.damage)} damage · +${h.earned} Boss Tokens</p>`).join("")}
+        ${(old?.history||[]).map(h=>`<p>${esc(h.cycle.slice(2))} · ${esc(h.name)} · ${esc(h.status)} · ${armyNumber(h.damage)} damage · ${h.reward_each} Army Tokens</p>`).join("")||(!d.history.length?"<p>No previous battles.</p>":"")}
+      </details>`:""}
+    </section>`;
+    renderLive(d);
+}
+function renderLive(d){
+    const root=document.getElementById("siegeLive"),b=d[siegeMode],esc=armyEscape;
+    if(!root||!b)return;
+    const world=!b.host,me=b.me,playing=me&&!me.finished,pct=100*b.hp/b.boss.health;
+    const phase=pct<=0?"Victory":b.status==="defeat"?"Defeat":pct<=10?"Final blast":pct<=25?"Rage":b.drones?"Drone wave":pct<=75?b.boss.skill:"Opening salvo";
+    const before=root.querySelector("canvas");
+    const elapsed=playing?Math.max(0,d.now-me.started):0;
+    const units=me?.units||[];
+    root.innerHTML=`<div class="siegeSplit"><h3>${esc(b.boss.name)} · ${world?"World":d.tiers[b.tier].name}</h3>
+      <strong>${esc(phase)} ${playing?" · "+Math.max(0,d.duration-elapsed)+"s":""}</strong></div>
+      <div class="siegeHp"><div style="width:${pct}%"></div></div>
+      <div class="siegeSplit"><span>${armyNumber(b.hp)} / ${armyNumber(b.boss.health)} HP</span>
+      <span>${b.drones?armyNumber(b.drones)+" drone HP":esc(b.boss.skill)}</span></div>
+      <div class="siegeStage"></div>
+      ${me?`<p>${me.finished?"Last strike":"Your strike"} · ${armyNumber(me.damage)} damage ${me.finished?" · +"+me.earned+" Boss Tokens":""}
+      ${!world&&b.status==="victory"?" · +1,000 personal Army Tokens":""}</p>
+      <div class="siegeUnits">${units.map(u=>`<div style="--unit:${siegeHue(u)}"><b>${esc(u.name)}</b> ${u.hp?armyNumber(u.hp)+" HP":"KO"}${v2Bar(u.hp,u.max_hp)}</div>`).join("")}</div>`:""}
+      <h3>${world?"Global":"Alliance"} damage</h3>
+      ${b.board.map((s,i)=>`<div class="war-row"><b>#${i+1} · ${esc(s.username)}</b><span>${armyNumber(s.damage)} damage</span></div>`).join("")||"<p>Be the first to attack this week.</p>"}`;
+    const canvas=before||document.createElement("canvas");
+    root.querySelector(".siegeStage").appendChild(canvas);
+    if(!before){canvas.width=900;canvas.height=330;canvas.setAttribute("aria-label","Combat arena · "+b.boss.name)}
+    drawSiege(canvas,b,playing,elapsed);
+}
+
+
+function drawSiege(canvas,b,playing,elapsed){
+    cancelAnimationFrame(siegeFrame);
+    const ctx=canvas.getContext("2d"),start=performance.now();
+    if(canvas.strike!==b.me?.started){
+        canvas.strike=b.me?.started;
+        canvas.origin=start-elapsed*1000;
+    }
+    const units=b.me?.units||[], reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const kind=b.boss.name,accent={"Orbital Warden":"#ffb35e","Rift Colossus":"#d589ff","Siege Engine":"#ff656e","Void Titan":"#ef7ffc"}[kind];
+    function fill(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+    function beam(x,y,X,Y,c,w){
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke();
+    }
+    function ring(x,y,r,c,w=2,a=0,z=Math.PI*2){
+        ctx.beginPath();ctx.arc(x,y,r,a,z);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke()
+    }
+    function disk(x,y,r,c){
+        ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fillStyle=c;ctx.fill()
+    }
+    function facet(points,color){
+        ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+        ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#07111d";ctx.lineWidth=2;ctx.stroke()
+    }
+    function glow(x,y,r,c){
+        const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,c);g.addColorStop(1,c+"00");disk(x,y,r,g);
+    }
+    function fire(x,y,X,Y,t,c,arc){
+        const u=Math.min(1,t*1.39),v=Math.max(0,u-.12);
+        const px=f=>x+(X-x)*f,py=f=>y+(Y-y)*f-4*arc*f*(1-f);
+        if(u<1){beam(px(v),py(v),px(u),py(u),c,3);glow(px(u),py(u),11,c);disk(px(u),py(u),2.8,"#ffffff")}
+        else{
+            const p=(t-.72)*3.5;
+            glow(X,Y,Math.max(1,24-22*p),c);
+            for(let j=0;j<7;j++)disk(X+Math.cos(j*7.2)*p*30,Y+Math.sin(j*7.2)*p*30+15*p*p,2,c)
+        }
+    }
+    let last=-100;
+    function paint(ms){
+        if(!canvas.isConnected||!v2BossVisible())return;
+        if(playing&&!reduced)siegeFrame=requestAnimationFrame(paint);
+        if(ms-last<32)return;
+        last=ms-((ms-last)%(1000/30));
+        const t=playing?(ms-canvas.origin)/1000:0,alive=units.map((u,i)=>u.hp?i:-1).filter(i=>i>=0);
+        const flash=playing&&b.hp/b.boss.health<=.75&&Math.floor(t)%5===4;
+        const cx=698,cy=150+Math.sin(t*2.8)*5;
+        fill(0,0,900,330,"#070e20");
+        glow(172,190,360,"#113a5a");glow(cx,cy,285,"#47224f");
+        for(let i=1;i<115;i++)fill(i*173%899,i*i*193%240,i%3===0?2:1,1.5,"#85acf1");
+        for(let i=0;i<50;i++){
+            const y=213-Math.abs(Math.sin(i*3.2))*75;
+            fill(i*20,y,19,247-y,"#09162b");fill(i*20+2,y+4,4,2,"#2e5579")
+        }
+        fill(0,235,900,95,"#09182d");
+        for(let i=-12;i<=12;i++)beam(450+50*i,235,450+96*i,330,"#183958",1);
+        for(let y of [235,244,257,275,301,329])beam(0,y,900,y,"#204063",1);
+        // A segmented armoured reactor with a pair of independently moving turrets.
+        ctx.save();ctx.translate(cx,cy);
+        if(!b.hp){ctx.translate(0,85);ctx.rotate(.25);ctx.globalAlpha=.4}
+        ring(0,0,112,accent+"44",2);
+        for(let i=0;i<12;i++){
+            let a=i*Math.PI/6+t*.32;
+            ring(0,0,117,accent,4,a,a+.31)
+        }
+        for(let side of [-1,1]){
+            ctx.save();ctx.scale(side,1);
+            let lift=playing?Math.sin(t*4+side)*6:0;
+            facet([[19,29],[60,54],[79,111],[27,111],[17,61]],"#263044");
+            facet([[17,-29],[58,-73],[117,-56],[95,8],[64,18]],"#62718a");
+            facet([[39,-18],[90,-44],[100,-5],[76,27],[31,2]],"#303a54");
+            beam(61,-51,94,-42,accent,5);
+            fill(71,lift,25,50,"#152139");
+            facet([[60,19+lift],[101,15+lift],[115,63+lift],[72,70+lift]],"#526078");
+            fill(80,31+lift,17,15,"#0a1329");
+            disk(86,38+lift,5,accent);
+            if(kind==="Void Titan"||kind==="Rift Colossus")facet([[24,-53],[81,-115],[61,-62],[27,-26]],"#9062b5");
+            if(kind==="Siege Engine")for(let k=0;k<3;k++)disk(60+k*15,-27,5,accent);
+            ctx.restore()
+        }
+        facet([[-31,-89],[0,-101],[31,-89],[25,-45],[-25,-45]],"#485676");
+        fill(-24,-76,48,15,"#09162b");fill(-17,-72,34,5,accent);
+        facet([[-74,-43],[0,-53],[74,-43],[47,32],[0,56],[-47,32]],"#34405a");
+        facet([[-65,-37],[-8,-17],[0,19],[8,-17],[65,-37],[36,18],[0,37],[-36,18]],"#71839b");
+        disk(0,-6,32,"#081527");ring(0,-6,26,accent,3);glow(0,-6,flash?83:36,accent);disk(0,-6,11,"#fff0db");
+        ctx.restore();
+        if(b.drones&&b.hp)for(let j=0;j<3;j++){
+            const x=505+Math.cos(t*2+j)*19,y=65+85*j+Math.sin(t*4+j)*12;
+            facet([[x-29,y],[x,y-12],[x+28,y],[x,y+15]],"#7a638f");disk(x-5,y,5,accent)
+        }
+        const pos=i=>[92+117*(i%2)+Math.floor(i/2)*15,62+Math.floor(i/2)*52+(i%2)*15];
+        units.forEach((u,i)=>{
+            const [x,y]=pos(i),hue=siegeHue(u),pulse=(t+i*.13)%1;
+            ctx.save();ctx.translate(x+(playing&&u.hp?Math.sin(pulse*6)*2:0),y);
+            if(!u.hp){ctx.globalAlpha=.25;ctx.rotate(-1)}
+            fill(-13,4,9,17,"#63768b");fill(4,4,10,17,"#63768b");
+            fill(-10,-24,18,13,"#a6bfd5");fill(-2,-21,12,5,hue);
+            facet([[-20,-12],[17,-12],[14,7],[0,12],[-14,7]],"#3581a2");
+            fill(-13,-9,9,11,hue);fill(3,-6,27,9,"#a0bace");fill(27,-8,7,13,"#4a6b86");
+            ctx.restore();fill(x-22,y+23,44,3,"#283854");fill(x-22,y+23,44*u.hp/u.max_hp,3,hue);
+            if(playing&&u.hp)fire(x+33,y,b.drones?505:cx-30,b.drones?150:cy+i*4-24,pulse,hue,i%3*15);
+        });
+        if(playing&&alive.length){
+            const selected=alive[Math.floor(t)%alive.length];
+            const shot=i=>{const [x,y]=pos(i);fire(cx-84,cy+36,x,y,t%1,accent,kind==="Siege Engine"?80:12)};
+            if(flash&&kind==="Rift Colossus"){
+                const heavy=alive.reduce((a,i)=>units[i].hp>units[a].hp?i:a);
+                const [x,y]=pos(heavy);
+                ring(x,y,42-25*(t%1),accent,4);shot(heavy)
+            }else if(flash&&kind==="Siege Engine")alive.filter((i,n)=>(n+Math.floor(t)+1)%3===0).forEach(shot);
+            else if(flash) {
+                alive.forEach(shot);
+                if(kind==="Void Titan")ring(cx,cy,120+555*(t%1),accent,4)
+            }else shot(selected);
+            if(b.drones){const [x,y]=pos(alive[0]);fire(505,65,x,y,t%1,accent,0)}
+        }
+        if(!units.length){
+            ctx.font="bold 20px monospace";ctx.fillStyle="#84caff";ctx.fillText("WEEKLY TARGET",40,104);
+            ctx.font="bold 50px sans-serif";ctx.fillStyle="#e0f4ff";ctx.fillText(kind,38,167);
+            ctx.font="22px sans-serif";ctx.fillStyle="#ddabfa";ctx.fillText(b.boss.skill,41,207)
+        }
+    }
+    paint(start)
+}
+
 
 startApp();
 
@@ -3812,7 +4113,7 @@ startApp();
 
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return HTMLResponse(WEB_PAGE)
+    return HTMLResponse(WEB_PAGE,headers={"Cache-Control":"no-store","X-Frame-Options":"DENY"})
 
 
 @app.get("/health")
@@ -4120,7 +4421,7 @@ def make_merchant_stock(rank):
 
     attempts = 0
 
-    while len(stock) < 3 and attempts < 100:
+    while len(stock) < 5 and attempts < 100:
         attempts += 1
 
         rarity = weighted_choice(odds)
@@ -4142,8 +4443,8 @@ def make_merchant_stock(rank):
             "cost": ARMY_MERCHANT_PRICES[rarity]
         })
 
-    # Fallback if a future catalogue contains fewer than 3 choices.
-    while len(stock) < 3:
+    # Fallback if a future catalogue contains fewer than 5 choices.
+    while len(stock) < 5:
         rarity, name = random.choice(catalogue)
         stock.append({
             "transformer": name,
@@ -4180,11 +4481,20 @@ def refresh_army_merchant(con, army):
         army["merchant_stock"] = stock
         army["merchant_refreshed"] = now
 
+    if len(army["merchant_stock"]) < 5:
+        stock=list(army["merchant_stock"])
+        for item in make_merchant_stock(army["rank"]):
+            if item["transformer"] not in [x["transformer"] for x in stock]:
+                stock.append(item)
+            if len(stock)==5:
+                break
+        con.execute("UPDATE armies SET merchant_stock=%s WHERE id=%s",(Jsonb(stock),army["army_id"]))
+        army["merchant_stock"]=stock
     return army["merchant_stock"]
 
 
 def replace_merchant_item(con, army_id, rank, transformer, stock):
-    # Keep the other two items and the original 24-hour refresh timer.
+    # Keep the other items and the original 24-hour refresh timer.
     other_names = {item["transformer"] for item in stock}
     available = {
         rarity: [name for name in names if name not in other_names and name not in EARTH_FIVE]
@@ -4232,7 +4542,7 @@ def army_me(player=Depends(current_player)):
         member = army_member(con, player["id"], lock=True)
 
         token_row = con.execute("""
-            SELECT army_tokens, army_leave_until, matrix_cores, core_version
+            SELECT army_tokens, army_leave_until, matrix_cores, core_version, boss_tokens
             FROM players
             WHERE id = %s
         """, (player["id"],)).fetchone()
@@ -4265,6 +4575,7 @@ def army_me(player=Depends(current_player)):
 
     return {
         "in_army": True,
+        "boss_tokens": token_row["boss_tokens"],
         "army": {
             "id": member["army_id"],
             "name": member["name"],
@@ -4961,6 +5272,45 @@ def army_raid_history(player=Depends(current_player)):
 # ============================================================
 
 ARMY_CSS = r"""
+
+.remember28{display:flex;gap:10px;align-items:center;cursor:pointer;margin:16px 0}
+.remember28 input{width:18px;height:18px;margin:0;accent-color:#67dbff}
+#deleteDialog{width:min(410px,93vw);padding:22px;border:1px solid #a24c5c;background:#101c2e;color:#ecf4ff;border-radius:15px}
+#deleteDialog::backdrop{background:#030b19db}
+#deleteDialog input{width:100%;box-sizing:border-box}
+#deleteError{color:#ff9faa}
+button.danger28{background:#a82c41;color:#fff;border:1px solid #f56976}
+#bossSupplies .cmd-card,#merchantSupplies .cmd-card{min-width:0}
+#bossSupplies select,#merchantSupplies select{max-width:100%;margin:6px 0}
+
+
+#v2-boss-content .army-card{overflow-wrap:anywhere}
+#v2-boss-content summary{cursor:pointer;color:#a3dcff;padding:7px 0}
+#v2-boss-content p{line-height:1.45}
+#v2-boss-content .army-actions{margin:0 0 12px}
+.siegeSplit,.siegeBrief{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.siegeSplit h3{margin:14px 0}
+.siegeSplit strong{color:#f7c788}
+.siegeBrief b{background:#10253e;border:1px solid #335572;border-radius:9px;padding:10px;font-size:14px;flex:1 0 auto;color:#8fdbff}
+.siegeStage canvas{display:block;width:100%;border:1px solid #30557b;border-radius:12px;margin:14px 0}
+.siegeHp{background:#0b1420;border:1px solid #774655;border-radius:10px;height:14px;overflow:hidden;margin:6px 0 10px}
+.siegeHp>div{height:100%;background:linear-gradient(90deg,#e35b4e,#ffc76b);transition:width 0.5s}
+.siegePicks,.siegeUnits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.siegePicks select{margin-bottom:3px;font-size:14px;padding:11px 5px}
+.siegeUnits>div{padding:10px;border-radius:8px;background:#0b1c31;color:#b6d3ef;font-size:13px}
+.siegeUnits b{display:block;color:white;margin-bottom:5px}
+.siegeUnits .v2-track{margin:5px 0;height:6px}
+.siegeLaunch{margin:18px 0 8px;width:100%;background:#ffc262;border-color:#ffe4a8;color:#122235}
+.siegeLaunch:hover{background:#ffdb91}
+@media(max-width:750px){.siegePicks,.siegeUnits{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+#army-notice{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1100;box-shadow:0 8px 35px #000a;border:1px solid #6588a8;width:max-content;max-width:min(90vw,570px);text-align:center;pointer-events:none}
+.siegeUnits b{border-left:3px solid var(--unit);padding-left:5px}
+.siegeStage{overflow:hidden}
+#siegeLive h3{margin-block:14px}
+
+
 #army-panel-wars .cmd-card{min-width:0;overflow-wrap:anywhere}
 #army-panel-wars select{margin:6px 0;width:100%;min-width:0}
 .war-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 0;border-top:1px solid #34445e}
@@ -5232,10 +5582,12 @@ function restoreArmyRaidSelection() {
 function armyNotice(message, error=false) {
     const el = document.getElementById("army-notice");
     if (!el) return;
+    clearTimeout(el.dismissTimer);
+    el.setAttribute("role",error?"alert":"status");
     el.textContent = message;
     el.className = "army-notice" + (error ? " army-error" : " army-success");
     el.style.display = "block";
-    window.setTimeout(() => {
+    el.dismissTimer=window.setTimeout(() => {
         if (el) el.style.display = "none";
     }, 5000);
 }
@@ -5305,7 +5657,7 @@ async function loadArmy() {
 }
 
 const cmdColor={Ice:"#74deff",Amber:"#ffc568",Mint:"#60edbc",Violet:"#c9a4ff"};
-const cmdMark={Star:"★",Shield:"⛨",Bolt:"ϟ",Crown:"♛"};
+const cmdMark={Eclipse:"☾",Tempest:"⚡",Star:"★",Shield:"⛨",Bolt:"ϟ",Crown:"♛"};
 const cmdSkill={Raider:"Raids every 30 minutes",Defender:"30% more squad health",Strategist:"20% more squad damage",Support:"6 extra tokens per win",Collector:"Finds squad bots and shortens merchant restocks to 18 hours"};
 function cmdButton(action,id,label,style=""){
     return `<button class="army-btn ${style}" onclick="commandAct('${action}',${id})">${label}</button>`;
@@ -5457,6 +5809,48 @@ async function loadWars(){
     }catch(err){panel.textContent=err.message}
 }
 
+
+let supplyBusy=false;
+async function loadSupplies(shop){
+    const el=document.getElementById(shop+"Supplies");
+    if(!el)return;
+    el.textContent="Checking stock…";
+    try{
+        const d=await armyRequest("/armies/supplies");
+        if(!el.isConnected)return;
+        const boss=shop==="boss", roster=armyData.army.command.ai, esc=armyEscape;
+        const selector=(id,items)=>items.length?`<select id="opt-${id}" class="army-select" aria-label="Choose recruit">${items.map(r=>`<option value="${r.id}">${esc(r.callsign)} · Lv ${r.level}</option>`).join("")}</select>`:"";
+        const trainees=roster.filter(x=>x.grade>=0&&x.level<30);
+        const applicants=roster.filter(x=>x.grade<0&&!x.elite);
+        const button=(x,payment,label)=>`<button class="army-btn" onclick="supplyOrder('${x}','${payment}',${d.supply_version},${d.world},this)">${label}</button>`;
+        el.innerHTML=`<h3>${boss?"Boss Shop":"Field supplies"}</h3>
+         <p class="army-muted">${boss?armyNumber(d.boss_tokens)+" Boss Tokens · "+d.matrix_cores+" Matrix Cores. Emblems equip immediately.":"Capsules open immediately in "+esc(d.world_name)+". Each gives one random Transformer of the listed rarity."}</p>
+         <div class="cmd-grid">${d.goods.filter(x=>x.shop===shop).map(x=>`<div class="cmd-card">
+          <h3>${esc(x.title)}</h3><p>${x.price} ${boss?"Boss":"Army"} Tokens</p>
+          ${x.sku==="drill"?selector("drill",trainees):""}
+          <div class="army-actions">${x.owned?"Unlocked":boss?button(x.sku,"boss","Buy"):x.sku==="drill"&&!trainees.length?"Accept a recruit below level 30 first.":button(x.sku,"personal","Buy (Personal)")+button(x.sku,"treasury","Buy (Treasury)")}</div>
+         </div>`).join("")}</div>${boss?`<h3>Elite recruitment · ${d.elite_tickets} tickets</h3><p>Upgrade an applicant to Elite for +25% attack and health. Accept the applicant in AI recruits to add them to your Army.</p>
+         ${d.elite_tickets?(applicants.length?selector("redeem",applicants)+button("redeem","ticket","Use 1 ticket"):"No eligible applicants."):"" }`:""}`;
+    }catch(err){el.textContent=err.message}
+}
+async function supplyOrder(sku,payment,version,world,button){
+    if(supplyBusy)return;
+    const target=document.getElementById("opt-"+sku);
+    const card=button.closest(".cmd-card");
+    const cost=card?card.querySelector("p").textContent:"1 Elite ticket";
+    const item=card?card.querySelector("h3").textContent:"Upgrade applicant to Elite";
+    const from={treasury:" from the Army Treasury",personal:" from your personal balance"}[payment]||"";
+    if(!confirm(item+(target?" · "+target.selectedOptions[0].textContent:"")+"\nSpend "+cost+from+"?"))return;
+    supplyBusy=true;
+    try{
+        const result=await armyRequest("/armies/supplies","POST",{sku,payment,version,world,target:Number(target?.value||0)});
+        updateEnergon(result.wallet.energon);
+        await Promise.all([loadCollection(),loadArmy()]);
+        armyNotice(result.message);
+    }catch(err){armyNotice(err.message,true)}
+    finally{supplyBusy=false}
+}
+
 function renderArmyDashboard() {
     const content = document.getElementById("army-content");
     const data = armyData || {};
@@ -5480,6 +5874,7 @@ function renderArmyDashboard() {
         <div class="army-grid">
           <div class="army-stat"><span class="army-muted">Personal Army Tokens</span>
             <strong id="army-personal-total">${armyNumber(personalTokens)}</strong></div>
+          <div class="army-stat"><span class="army-muted">Boss Tokens</span><strong id="bossTotal">${armyNumber(data.boss_tokens)}</strong></div>
           <div class="army-stat"><span class="army-muted">Army Rank</span>
             <strong>${armyEscape(rank)}</strong></div>
           <div class="army-stat"><span class="army-muted">Treasury</span>
@@ -5499,6 +5894,7 @@ function renderArmyDashboard() {
         <button class="army-tab" onclick="armyTab('upgrades',this)">Upgrades</button>
         <button class="army-tab" onclick="armyTab('raids',this)">Raids</button>
         <button class="army-tab" onclick="armyTab('boss',this)">Boss Battles</button>
+        <button class="army-tab" onclick="armyTab('bossShop',this)">Boss Shop</button>
         <button class="army-tab" onclick="armyTab('merchant',this)">Merchant</button>
         <button class="army-tab" onclick="armyTab('wars',this)">Army Wars</button>
         <button class="army-tab" onclick="armyTab('allies',this)">Alliances</button>
@@ -5550,7 +5946,7 @@ function renderArmyDashboard() {
         </div>
       </div>
 
-      <div id="army-panel-boss" class="army-panel"><div class="army-card"><h3>Weekly Army Boss</h3><p>Submit your team of five. Each active AI recruit brings five more fighters when you start.</p><button class="army-btn" onclick="v2LoadBoss()">Refresh Boss</button><div id="v2-boss-content"></div></div></div>
+      <div id="army-panel-boss" class="army-panel"><div id="v2-boss-content"></div></div>
       <div id="army-panel-raids" class="army-panel">
         <div class="army-card">
           <h3>Army Raids</h3>
@@ -5584,12 +5980,14 @@ function renderArmyDashboard() {
         </div>
       </div>
 
+      <div id="army-panel-bossShop" class="army-panel"><div class="army-card" id="bossSupplies"></div></div>
       <div id="army-panel-merchant" class="army-panel">
         <div class="army-card">
           <h3>Army Merchant</h3>
           <p class="army-muted">Choose your personal tokens or your own Army Treasury. A Collector on patrol shortens the stock refresh from 24 to 18 hours.</p>
           <button class="army-btn" onclick="armyLoadMerchant()">Refresh Merchant</button>
           <div id="army-merchant-stock"></div>
+          <div id="merchantSupplies"></div>
         </div>
       </div>
 
@@ -5620,6 +6018,7 @@ function armyTab(name, button=null) {
     if (name === "boss") v2LoadBoss();
     else v2BossStop();
     if (name === "wars") loadWars();
+    if(name==="bossShop")loadSupplies("boss");
     if (name === "merchant") armyLoadMerchant();
 
     if (name === "raids") { armyLoadRaidHistory(); armyResumeRaid(); }
@@ -5653,6 +6052,7 @@ async function armyLoadMerchant() {
     el.innerHTML = '<div class="army-empty">Loading Merchant...</div>';
 
     try {
+        loadSupplies("merchant");
         const data = await armyRequest("/api/v1/armies/merchant");
         const stock = armyGet(data, ["merchant_stock", "stock", "items"], []);
         if (!Array.isArray(stock) || !stock.length) {
@@ -6846,24 +7246,6 @@ def v2_boss_view(con, row, member, pid, now):
             "history": summaries}
 
 
-class V2BossTeam(BaseModel):
-    battle_id: int
-    team: list[str] = Field(min_length=5, max_length=5)
-
-
-class V2BossStart(BaseModel):
-    battle_id: int
-
-
-def v2_validate_boss_team(con, pid, team):
-    if len(team) != 5:
-        return False
-    for name, count in sorted(Counter(team).items()):
-        if not rarity_of(name) or name not in PROFILE_STATS or not bounty_lock_owned(con, pid, name, count):
-            return False
-    return True
-
-
 def v2_boss_player_available(con, pid, cycle, now):
     row = con.execute("""
         SELECT 1 FROM v2_boss_participation WHERE player_id=%s
@@ -6885,73 +7267,6 @@ def v2_get_boss(player=Depends(current_player)):
         else:
             row = v2_boss_current(con, member["army_id"], now)
         return v2_boss_view(con, row, member, player["id"], now)
-
-
-@app.post("/api/v1/armies/boss/team")
-def v2_submit_boss_team(data: V2BossTeam, player=Depends(current_player)):
-    pid = player["id"]
-    with db() as con:
-        member = require_army(con, pid, lock=True)
-        now = time.time()
-        row = v2_boss_current(con, member["army_id"], now)
-        if row["id"] != data.battle_id or row["status"] != "preparing":
-            raise HTTPException(409, "This boss is no longer accepting teams.")
-        if not v2_boss_player_available(con, pid, row["cycle"], now):
-            raise HTTPException(400, "You can only participate in one boss battle per week.")
-        if not v2_validate_boss_team(con, pid, data.team):
-            raise HTTPException(400, "Choose exactly five owned Transformers, including enough copies of each.")
-        con.execute("""
-            INSERT INTO v2_boss_teams(battle_id, player_id, team) VALUES (%s,%s,%s)
-            ON CONFLICT (battle_id,player_id) DO UPDATE SET team=EXCLUDED.team
-        """, (row["id"], pid, Jsonb(data.team)))
-        return {"message": "Team submitted. All five will fight together when the Leader starts."}
-
-
-@app.post("/api/v1/armies/boss/start")
-def v2_start_boss(data: V2BossStart, player=Depends(current_player)):
-    with db() as con:
-        member = require_army(con, player["id"], lock=True)
-        require_army_leader(member)
-        now = time.time()
-        row = v2_boss_current(con, member["army_id"], now)
-        if row["id"] != data.battle_id or row["status"] != "preparing":
-            raise HTTPException(409, "This encounter has already started or ended.")
-        teams = con.execute("""
-            SELECT t.player_id,p.username,t.team FROM v2_boss_teams t
-            JOIN army_members m ON m.player_id=t.player_id AND m.army_id=%s
-            JOIN players p ON p.id=t.player_id
-            WHERE t.battle_id=%s ORDER BY t.player_id
-        """, (member["army_id"], row["id"])).fetchall()
-        # Lock player rows in a stable order; a member cannot start with two Armies,
-        # and the participation ledger blocks repeated weekly rewards.
-        combatants = []
-        excluded = []
-        for t in teams:
-            pid = t["player_id"]
-            con.execute("SELECT id FROM players WHERE id=%s FOR UPDATE", (pid,))
-            if not v2_boss_player_available(con, pid, row["cycle"], now) or not v2_validate_boss_team(con, pid, t["team"]):
-                excluded.append(t["username"])
-                continue
-            joined = con.execute("""
-                INSERT INTO v2_boss_participation(player_id,cycle,battle_id,army_id,status,started_at)
-                VALUES (%s,%s,%s,%s,'running',%s)
-                ON CONFLICT DO NOTHING RETURNING player_id
-            """, (pid, row["cycle"], row["id"], member["army_id"], now)).fetchone()
-            if not joined:
-                excluded.append(t["username"])
-                continue
-            combatants.extend(v2_boss_bot(name, pid, t["username"], i, row["boss"]) for i,name in enumerate(t["team"]))
-            v2_save_progress(con, pid, {"boss_join": 1})
-        if not combatants:
-            raise HTTPException(400, "Submit five owned Transformers to start an eligible team.")
-        for r in ai_roster(con,member["army_id"]):
-            for i,name in enumerate(r["squad"][-5:]):
-                combatants.append(v2_boss_bot(name,-r["id"],"AI · "+r["callsign"],i,row["boss"]))
-        con.execute("""
-            UPDATE v2_army_bosses SET status='running', started_at=%s, combatants=%s WHERE id=%s
-        """, (now, Jsonb(combatants), row["id"]))
-        return {"message": f"Boss battle started with {len(combatants)} Transformers."
-                + (" Ineligible teams skipped: " + ", ".join(excluded) if excluded else "")}
 
 
 def v2_boss_disband(con, army_id):
@@ -6984,6 +7299,7 @@ async def v2_boss_worker():
     while True:
         try:
             await asyncio.to_thread(v2_settle_bosses)
+            await asyncio.to_thread(v28_settle)
             if catch_up_at and time.monotonic()>=catch_up_at:
                 await asyncio.to_thread(v241_upgrade,"v241_earth_catch_up")
                 catch_up_at=None
@@ -6992,9 +7308,7 @@ async def v2_boss_worker():
         await asyncio.sleep(60)
 
 
-@app.on_event("startup")
-async def start_v2_boss_worker():
-    app.state.v2_boss_task = asyncio.create_task(v2_boss_worker())
+
 
 
 @app.on_event("shutdown")
@@ -7373,7 +7687,7 @@ def command_action(data: CommandAction, player=Depends(current_player)):
             name = data.text.strip()
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{2,23}",name) and name!=m["name"]:
                 raise HTTPException(400,"Use 3–24 letters, numbers, spaces, hyphens or underscores.")
-            if data.badge not in BADGES or data.tint not in COLORS:
+            if data.badge not in owned_emblems(con,player["id"]) or data.tint not in COLORS:
                 raise HTTPException(400,"Choose a listed emblem and colour.")
             con.execute("SELECT pg_advisory_xact_lock(hashtext(lower(%s)))",(name,))
             if con.execute("SELECT id FROM armies WHERE lower(name)=lower(%s) AND id<>%s",(name,aid)).fetchone():
@@ -7467,7 +7781,7 @@ def command_view(con,m):
         r["next"] = max(0,round((r["last_run"]+ai_interval(r)-time.time())/60))
         r["role"] = GRADES[r["grade"]] if r["grade"]>=0 else "Applicant"
     return {"ai":roster,"links":links,"others":others,"cycle":cycle,"claimed":bool(claimed),
-            "badge":m["badge"],"tint":m["tint"],"badges":BADGES,"colors":COLORS}
+            "badge":m["badge"],"tint":m["tint"],"badges":owned_emblems(con,m["player_id"]),"colors":COLORS}
 
 # V2.7 Army Wars
 @app.on_event("startup")
@@ -7667,3 +7981,548 @@ def war_view(player=Depends(current_player)):
         a["cool"]=c.execute("""SELECT attacker,defender,ceil(extract(epoch FROM expires-now())/60)::int AS minutes
             FROM war_duels WHERE %s IN(attacker,defender) AND status='done' AND expires>now()""",(aid,)).fetchall()
         return a
+
+
+# V2.8. The database owns the health, clock and rewards. A client only submits its team.
+BOSS_TIERS = tuple(dict(name=name,rank=ARMY_RANKS[i],hp=hp,attack=attack,reward=reward)
+    for i,(name,hp,attack,reward) in enumerate((
+        ("Easy",1800,7,25),("Normal",3800,12,35),("Hard",7200,18,45),
+        ("Extreme",11500,28,60),("Nightmare",17000,40,75),("Apocalypse",23000,56,95),
+        ("Impossible",31000,75,120),("Prime",42000,100,150))))
+SIEGE_LENGTH=60
+WORLD_STEPS=((75,10),(50,15),(25,25),(0,50))
+SIEGE_SKILLS={"Orbital Warden":"Orbital sweep","Rift Colossus":"Gravity crush",
+              "Siege Engine":"Missile storm","Void Titan":"Solar rupture"}
+
+
+class SiegeOrder(BaseModel):
+    action: str = Field(max_length=16)
+    team: list[str] = Field(default_factory=list,max_length=8)
+    tier: int = Field(default=0,ge=0,le=7)
+    target: int = Field(default=0,ge=0,le=2147483647)
+    cycle: str
+    day: str
+
+
+def siege_units(c,pid,aid,team):
+    war_check(1<=len(team)<=8,"Select one to eight Transformers.")
+    for name,n in sorted(Counter(team).items()):
+        war_check(name in PROFILE_STATS and bounty_lock_owned(c,pid,name,n),
+                  "A team no longer owns enough copies. Update the team or withdraw the invitation.")
+    units=[]
+    for name in team:
+        st,sp,intel,arm,power=PROFILE_STATS[name]
+        scale=RAID_STRENGTH[rarity_of(name)]
+        hp=round((112+arm+st*.35)*scale)
+        units.append(dict(name=name,rarity=rarity_of(name),hp=hp,max_hp=hp,atk=round((st+sp*.4+intel*.4+power)/28*scale)))
+    for r in sorted(ai_roster(c,aid),key=lambda a:(-a["level"],-a["grade"],-int(a["elite"]),a["id"]))[:2]:
+        u=war_unit(r)
+        u.update(max_hp=u["hp"],name="AI · "+u["name"],atk=round(u["atk"]*.34))
+        units.append(u)
+    return units
+
+
+def siege_create(c,now,cycle,host=None,tier=0):
+    if host:
+        b=BOSS_TIERS[tier]
+        name=v2_boss_config(cycle)["name"]
+        health,attack=b["hp"],b["attack"]
+    else:
+        name="Void Titan"
+        health,attack=180000,40
+    boss=dict(name=name,health=health,attack=attack,skill=SIEGE_SKILLS[name])
+    created=c.execute("""INSERT INTO v28_battles(cycle,host,tier,boss,hp,tick,status)
+                 VALUES (%s,%s,%s,%s,%s,%s,'running') ON CONFLICT DO NOTHING RETURNING *""",
+                 (cycle,host,tier,Jsonb(boss),health,now)).fetchone()
+
+
+    if created:
+        return created
+    war_check(not host,"This Army already started a battle.")
+    return c.execute("SELECT * FROM v28_battles WHERE cycle=%s AND host IS NULL FOR UPDATE",(cycle,)).fetchone()
+
+
+def siege_world(c,cycle,now):
+    return c.execute("SELECT * FROM v28_battles WHERE host IS NULL AND cycle=%s FOR UPDATE",
+                     (cycle,)).fetchone() or siege_create(c,now,cycle)
+
+
+def siege_volley(b,active,tick):
+    # Allocate the final volley proportionally, including simultaneous allied shots.
+    total=b["boss"]["health"]
+    attacks=[]
+    for s in active:
+        age=tick-s["started"]
+        power=sum(u["atk"]*(2 if u.get("skill")=="Tactical" and age%3==1 else 1)
+                  for u in s["units"] if u["hp"]>0)
+        attacks.append(power)
+    damage=sum(attacks)
+    absorbed=min(damage,b["drones"])
+    b["drones"]-=absorbed
+    hit=min(b["hp"],damage-absorbed)
+    b["hp"]-=hit
+    remaining=hit+absorbed
+    for s,amount in zip(active,attacks):
+        share=round(remaining*amount/damage) if damage else 0
+        s["damage"]+=share
+        remaining-=share
+        damage-=amount
+    if not b["hp"]:
+        return
+    pct=b["hp"]*100/total
+    if pct<=50 and not b["wave"]:
+        b.update(wave=True,drones=min(1500,total//16))
+    ultimate=pct<=10 and not b["ultimate"]
+    if ultimate:
+        b["ultimate"]=True
+    for s in active:
+        living=[u for u in s["units"] if u["hp"]>0]
+        if not living:
+            continue
+        age=tick-s["started"]
+        power=b["boss"]["attack"]*(1.65 if pct<=25 else 1)
+        selected=(age-1)%len(living)
+        for i,u in enumerate(living):
+            incoming=power if i==selected else 0
+            if pct<=75 and age%5==0:
+                kind=b["boss"]["name"]
+                if kind=="Orbital Warden":
+                    incoming+=power*.48
+                elif kind=="Rift Colossus":
+                    incoming+=power*2.4 if u is max(living,key=lambda x:x["hp"]) else 0
+                elif kind=="Siege Engine":
+                    incoming+=power*1.1 if (i+age)%3==0 else 0
+                else:
+                    incoming+=power*(.4 if i%2 else .65)
+            if b["drones"] and i==(selected+1)%len(living):
+                incoming+=power*.65
+            if ultimate:
+                incoming+=power*1.8
+            u["hp"]=max(0,u["hp"]-round(incoming))
+
+
+def siege_pay(c,b,s):
+    pid=s["player_id"]
+    if b["host"]:
+        won=b["status"]=="victory"
+        # Negative IDs disambiguate new encounters from existing serial boss IDs.
+        changed=c.execute("""UPDATE v2_boss_participation SET status=%s,reward=%s
+                   WHERE player_id=%s AND cycle=%s AND battle_id=%s AND status='running' RETURNING player_id""",
+                   (b["status"],V2_BOSS_REWARD if won else 0,pid,b["cycle"],-b["id"])).fetchone()
+        if not changed:
+            return
+        if won:
+            c.execute("UPDATE players SET army_tokens=army_tokens+%s WHERE id=%s",(V2_BOSS_REWARD,pid))
+            v2_save_progress(c,pid,{"boss_win":1})
+            s["earned"]=BOSS_TIERS[b["tier"]]["reward"]
+        else:
+            s["earned"]=5 if s["damage"] else 0
+    else:
+        s["earned"]=10 if s["damage"] else 0
+    c.execute("UPDATE players SET boss_tokens=boss_tokens+%s WHERE id=%s",(s["earned"],pid))
+
+
+def siege_advance(c,b,now):
+    # Caller holds the battle row lock. Settlement of an idle server is bounded to 60 volleys.
+    if b["status"]!="running" or now<=b["tick"]:
+        return
+    rows=c.execute("""SELECT * FROM v28_strikes WHERE encounter=%s AND NOT finished
+                  ORDER BY player_id FOR UPDATE""",(b["id"],)).fetchall()
+    if not rows:
+        if b["host"]:
+            c.execute("UPDATE v28_battles SET status='defeat' WHERE id=%s",(b["id"],))
+            b["status"]="defeat"
+        else:
+            b["tick"]=now
+        return
+    for tick in range(b["tick"]+1,min(now,max(s["started"] for s in rows)+SIEGE_LENGTH)+1):
+        active=[s for s in rows if not s["finished"] and s["started"]<tick]
+        if active:
+            siege_volley(b,active,tick)
+        for s in active:
+            if not b["hp"] or tick-s["started"]>=SIEGE_LENGTH or not any(u["hp"] for u in s["units"]):
+                s["finished"]=True
+        if not b["hp"]:
+            b["status"]="victory"
+            for s in rows:
+                s["finished"]=True
+            break
+        if all(s["finished"] for s in rows):
+            break
+    if b["host"] and b["hp"] and all(s["finished"] for s in rows):
+        b["status"]="defeat"
+    for s in rows:
+        if b["host"]:
+            # Eliminated allies remain eligible until the shared encounter ends.
+            s["finished"]=b["status"]!="running"
+        if s["finished"]:
+            siege_pay(c,b,s)
+        c.execute("""UPDATE v28_strikes SET units=%s,damage=%s,finished=%s,earned=%s WHERE id=%s""",
+                  (Jsonb(s["units"]),s["damage"],s["finished"],s["earned"],s["id"]))
+    if not b["host"]:
+        for step,bonus in WORLD_STEPS:
+            if b["hp"]*100<=step*b["boss"]["health"]:
+                c.execute("""WITH paid AS (
+                    INSERT INTO v28_milestones(encounter,player_id,step,amount)
+                    SELECT DISTINCT encounter,player_id,%s,%s FROM v28_strikes WHERE encounter=%s AND damage>0
+                    ON CONFLICT DO NOTHING RETURNING player_id,amount)
+                    UPDATE players p SET boss_tokens=boss_tokens+paid.amount FROM paid WHERE p.id=paid.player_id""",
+                    (step,bonus,b["id"]))
+    b["tick"]=now
+    c.execute("""UPDATE v28_battles SET hp=%(hp)s,status=%(status)s,tick=%(tick)s,drones=%(drones)s,
+             wave=%(wave)s,ultimate=%(ultimate)s WHERE id=%(id)s""",b)
+
+
+def v28_settle():
+    with db() as c:
+        ids=c.execute("""SELECT DISTINCT encounter FROM v28_strikes WHERE NOT finished ORDER BY encounter""").fetchall()
+    for item in ids:
+        with db() as c:
+            b=c.execute("SELECT * FROM v28_battles WHERE id=%s FOR UPDATE",(item["encounter"],)).fetchone()
+            siege_advance(c,b,int(time.time()))
+
+
+def siege_add(c,b,pid,aid,team,now,day):
+    mode="army" if b["host"] else "world"
+    units=siege_units(c,pid,aid,team)
+    if b["host"]:
+        war_check(v2_boss_player_available(c,pid,b["cycle"],now),"One commander is on weekly cooldown.")
+        c.execute("""INSERT INTO v2_boss_participation(player_id,cycle,battle_id,army_id,status,started_at)
+                 VALUES (%s,%s,%s,%s,'running',%s)""",(pid,b["cycle"],-b["id"],aid,now))
+        v2_save_progress(c,pid,{"boss_join":1})
+    war_check(c.execute("""INSERT INTO v28_strikes(encounter,player_id,period,mode,units,started)
+              VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id""",
+              (b["id"],pid,b["cycle"] if b["host"] else day,mode,Jsonb(units),now)).fetchone(),
+              "Your attack is already recorded.")
+    c.execute("UPDATE players SET siege_team=%s WHERE id=%s",(Jsonb(team),pid))
+    c.execute("UPDATE v28_battles SET tick=%s WHERE id=%s",(now,b["id"]))
+
+
+def siege_invites(c,aid,cycle):
+    return c.execute("""SELECT i.*,h.name AS sender,g.name AS recipient,g.creator_id AS guest_pid
+        FROM v28_invites i JOIN alliances l ON l.id=i.link AND l.status='active'
+        JOIN armies h ON h.id=i.host JOIN armies g ON g.id=i.guest
+        WHERE i.cycle=%s AND %s IN(i.host,i.guest) ORDER BY i.guest,i.host""",(cycle,aid)).fetchall()
+
+
+@app.post("/api/v1/armies/siege")
+def siege_order(data: SiegeOrder,player=Depends(current_player)):
+    pid=player["id"]
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(280002)")
+        m=require_army(c,pid,lock=True)
+        aid=m["army_id"]
+        now=int(time.time())
+        day,cycle=[x[1] for x in v2_periods(now)]
+        war_check((day,cycle)==(data.day,data.cycle),"The UTC day has changed. Refresh the encounter.")
+        act=data.action
+        if act=="save":
+            siege_units(c,pid,aid,data.team)
+            c.execute("UPDATE players SET siege_team=%s WHERE id=%s",(Jsonb(data.team),pid))
+            return {"message":"Team saved."}
+        if act=="world":
+            b=siege_world(c,cycle,now)
+            siege_advance(c,b,now)
+            if b["hp"]==0:
+                return {"message":"The World Boss was defeated."}
+            war_check(not c.execute("""SELECT id FROM v28_strikes WHERE encounter=%s AND player_id=%s AND NOT finished""",
+                                    (b["id"],pid)).fetchone(),"Your team is already fighting.")
+            siege_add(c,b,pid,aid,data.team,now,day)
+            return {"message":"World Boss strike launched."}
+        if act in ("withdraw","decline"):
+            pair=(aid,data.target) if act=="withdraw" else (data.target,aid)
+            c.execute("DELETE FROM v28_invites WHERE host=%s AND guest=%s AND cycle=%s",(*pair,cycle))
+            return {"message":"Invitation closed."}
+        war_check(v2_boss_player_available(c,pid,cycle,now),"Your weekly Army attempt is on cooldown.")
+        invites=siege_invites(c,aid,cycle)
+        outgoing=[i for i in invites if i["host"]==aid]
+        committed=any(i["guest"]==aid and i["team"] for i in invites)
+        war_check(not committed,"Withdraw your accepted invitation before leading another battle.")
+        if act=="join":
+            war_check(not outgoing,"Cancel your outgoing invitations first.")
+            invite=next((i for i in invites if i["host"]==data.target),None)
+            war_check(invite and invite["tier"]==data.tier,"Invitation changed. Refresh the encounter.")
+            siege_units(c,pid,aid,data.team)
+            c.execute("UPDATE v28_invites SET team=%s WHERE guest=%s AND host=%s AND cycle=%s",
+                      (Jsonb(data.team),aid,data.target,cycle))
+            return {"message":"Team ready. The allied commander starts the battle."}
+        war_check(all(i["tier"]==data.tier for i in outgoing),"Cancel invitations before switching difficulty.")
+        if act=="invite":
+            link=c.execute("""SELECT id FROM alliances WHERE status='active' AND %s IN(sender,recipient)
+                   AND %s IN(sender,recipient) FOR UPDATE""",(aid,data.target)).fetchone()
+            war_check(link and aid!=data.target,"Choose an active ally.")
+            guest=c.execute("SELECT creator_id FROM armies WHERE id=%s",(data.target,)).fetchone()
+            war_check(v2_boss_player_available(c,guest["creator_id"],cycle,now),"Your ally is on cooldown.")
+            war_check(c.execute("""INSERT INTO v28_invites(host,guest,cycle,link,tier) VALUES(%s,%s,%s,%s,%s)
+                ON CONFLICT DO NOTHING RETURNING guest""",(aid,data.target,cycle,link["id"],data.tier)).fetchone(),
+                "Invitation already sent.")
+            return {"message":"Invitation sent. Refresh to see if your ally is ready."}
+        war_check(act=="start","Unknown battle action.")
+        b=siege_create(c,now,cycle,aid,data.tier)
+        siege_add(c,b,pid,aid,data.team,now,day)
+        for ally in outgoing:
+            if ally["team"]:
+                c.execute("SELECT id FROM armies WHERE id=%s FOR UPDATE",(ally["guest"],))
+                war_check(c.execute("SELECT id FROM alliances WHERE id=%s AND status='active' FOR UPDATE",
+                            (ally["link"],)).fetchone(),"Alliance changed. Refresh before starting.")
+                siege_add(c,b,ally["guest_pid"],ally["guest"],ally["team"],now,day)
+                c.execute("DELETE FROM v28_invites WHERE guest=%s AND cycle=%s",(ally["guest"],cycle))
+        c.execute("DELETE FROM v28_invites WHERE %s IN (host,guest) AND cycle=%s",(aid,cycle))
+        return {"message":"Army encounter started."}
+
+
+
+def siege_report(c,b,pid,now):
+    siege_advance(c,b,now)
+    b["board"]=c.execute("""SELECT p.username,s.player_id,SUM(s.damage) AS damage,SUM(s.earned) AS earned
+            FROM v28_strikes s JOIN players p ON p.id=s.player_id WHERE s.encounter=%s
+            GROUP BY p.username,s.player_id ORDER BY damage DESC,p.username""",(b["id"],)).fetchall()
+    b["me"]=c.execute("""SELECT damage,units,started,finished,period,earned FROM v28_strikes
+                  WHERE encounter=%s AND player_id=%s ORDER BY started DESC LIMIT 1""",(b["id"],pid)).fetchone()
+    b["active"]=c.execute("SELECT COUNT(*) AS n FROM v28_strikes WHERE encounter=%s AND NOT finished",
+                          (b["id"],)).fetchone()["n"]
+    if not b["host"]:
+        b["grants"]=c.execute("""SELECT step,amount FROM v28_milestones WHERE encounter=%s AND player_id=%s""",
+                              (b["id"],pid)).fetchall()
+    return b
+
+
+@app.get("/api/v1/armies/siege")
+def siege_view(player=Depends(current_player)):
+    pid=player["id"]
+    with db() as c:
+        m=require_army(c,pid,lock=True)
+        aid=m["army_id"]
+        now=int(time.time())
+        periods=v2_periods(now)
+        day,cycle=[x[1] for x in periods]
+        # An insert-on-conflict also covers simultaneous first visits after the Monday reset.
+        world=siege_report(c,siege_world(c,cycle,now),pid,now)
+        latest=c.execute("""SELECT b.* FROM v28_battles b JOIN v28_strikes s ON s.encounter=b.id
+              WHERE s.player_id=%s AND b.host IS NOT NULL ORDER BY s.started DESC LIMIT 1 FOR UPDATE OF b""",
+              (pid,)).fetchone()
+        recent=c.execute("""SELECT started_at,battle_id FROM v2_boss_participation
+                            WHERE player_id=%s ORDER BY started_at DESC LIMIT 1""",(pid,)).fetchone()
+        cooldown=int(recent["started_at"]+V2_BOSS_COOLDOWN+0.999) if recent else 0
+        army=siege_report(c,latest,pid,now) if latest and (latest["cycle"]==cycle or latest["status"]=="running" or cooldown>now) else None
+        old=v2_boss_latest(c,aid,now)
+        if recent and recent["battle_id"]>0:
+            previous=c.execute("SELECT * FROM v2_army_bosses WHERE id=%s FOR UPDATE",(recent["battle_id"],)).fetchone()
+            if previous and previous["status"]=="running":
+                old=v2_finish_boss(c,previous,now)
+        legacy=v2_boss_view(c,old,m,pid,now) if old else None
+        invites=siege_invites(c,aid,cycle)
+        for x in invites:
+            x["ready"]=bool(x.pop("team"))
+        wallet=c.execute("SELECT boss_tokens,army_tokens,siege_team FROM players WHERE id=%s",(pid,)).fetchone()
+        history=c.execute("""SELECT b.cycle,b.boss->>'name' AS name,b.tier,b.status,s.damage,s.earned
+            FROM v28_strikes s JOIN v28_battles b ON b.id=s.encounter
+            WHERE s.player_id=%s AND s.finished AND s.mode='army' ORDER BY s.id DESC LIMIT 8""",(pid,)).fetchall()
+        return dict(now=now,cycle=cycle,day=day,reset=periods[1][2],army=army,world=world,tiers=BOSS_TIERS,
+                    army_name=v2_boss_config(cycle)["name"],milestones=WORLD_STEPS,invites=invites,
+                    wallet=wallet,history=history,legacy=legacy,cooldown=cooldown,duration=SIEGE_LENGTH,
+                    available=v2_boss_player_available(c,pid,cycle,now),
+                    ai=sorted(ai_roster(c,aid),key=lambda a:(-a["level"],-a["grade"],-int(a["elite"]),a["id"]))[:2])
+
+
+
+# V2.8 shared encounters, shop and account controls.
+@app.on_event("startup")
+def v28_migrate():
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(280001)")
+        if not c.execute("""INSERT INTO app_migrations(migration_key) VALUES ('v28_siege')
+                ON CONFLICT DO NOTHING RETURNING migration_key""").fetchone():
+            return
+        c.execute("""
+        ALTER TABLE players ADD COLUMN boss_tokens INTEGER NOT NULL DEFAULT 0 CHECK(boss_tokens>=0),
+            ADD COLUMN elite_tickets INTEGER NOT NULL DEFAULT 0 CHECK(elite_tickets>=0),
+            ADD COLUMN supply_version BIGINT NOT NULL DEFAULT 0,
+            ADD COLUMN siege_team JSONB NOT NULL DEFAULT '[]', ADD COLUMN emblems JSONB NOT NULL DEFAULT '[]';
+        -- A shared result can outlive its owner. Only retired armies may be anonymous.
+        ALTER TABLE armies ALTER COLUMN creator_id DROP NOT NULL,
+            ADD CONSTRAINT army_has_owner CHECK(retired OR creator_id IS NOT NULL);
+        CREATE TABLE v28_battles(
+            id SERIAL PRIMARY KEY, cycle TEXT NOT NULL, host INTEGER REFERENCES armies(id),
+            tier INTEGER NOT NULL, boss JSONB NOT NULL, hp INTEGER NOT NULL, tick BIGINT NOT NULL,
+            status TEXT NOT NULL, drones INTEGER NOT NULL DEFAULT 0, wave BOOLEAN NOT NULL DEFAULT FALSE,
+            ultimate BOOLEAN NOT NULL DEFAULT FALSE, UNIQUE(cycle,host));
+        CREATE UNIQUE INDEX v28_world ON v28_battles(cycle) WHERE host IS NULL;
+        CREATE TABLE v28_strikes(
+            id SERIAL PRIMARY KEY, encounter INTEGER NOT NULL REFERENCES v28_battles(id),
+            player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+            period TEXT NOT NULL, mode TEXT NOT NULL, units JSONB NOT NULL,
+            damage INTEGER NOT NULL DEFAULT 0, started BIGINT NOT NULL, finished BOOLEAN NOT NULL DEFAULT FALSE,
+            earned INTEGER NOT NULL DEFAULT 0, UNIQUE(player_id,period,mode));
+        CREATE INDEX v28_encounter ON v28_strikes(encounter,finished);
+        CREATE TABLE v28_invites(
+            host INTEGER REFERENCES armies(id), guest INTEGER REFERENCES armies(id),
+            link INTEGER NOT NULL REFERENCES alliances(id), cycle TEXT NOT NULL, tier INTEGER NOT NULL,
+            team JSONB, PRIMARY KEY(host,guest,cycle));
+        CREATE TABLE v28_milestones(
+            encounter INTEGER REFERENCES v28_battles(id),
+            player_id INTEGER REFERENCES players(id) ON DELETE CASCADE,
+            step INTEGER, amount INTEGER NOT NULL, PRIMARY KEY(encounter,player_id,step));
+        """)
+
+
+class DeleteRequest(BaseModel):
+    username: str = Field(min_length=3,max_length=20)
+    password: str = Field(min_length=8,max_length=128)
+    confirmation: str = Field(max_length=10)
+
+
+@app.post("/api/v1/auth/delete-account")
+def delete_account(data: DeleteRequest, request: Request, response: Response, player=Depends(current_player)):
+    pid=player["id"]
+    if data.confirmation!="DELETE" or data.username!=player["username"]:
+        raise HTTPException(400,"Type your exact username and DELETE to confirm.")
+    with db() as c:
+        auth=c.execute("SELECT password_hash FROM players WHERE id=%s",(pid,)).fetchone()
+        if not auth or not verify_password(data.password,auth["password_hash"]):
+            raise HTTPException(403,"Incorrect password. No changes made.")
+        c.execute("SELECT pg_advisory_xact_lock(270002)")
+        c.execute("SELECT pg_advisory_xact_lock(280002)")
+        armies=c.execute("SELECT id,name FROM armies WHERE creator_id=%s ORDER BY id FOR UPDATE",(pid,)).fetchall()
+        c.execute("SELECT id FROM trade_listings WHERE owner_id=%s ORDER BY id FOR UPDATE",(pid,)).fetchall()
+        offers=c.execute("""SELECT o.* FROM trade_offers o JOIN trade_listings l ON l.id=o.listing_id
+            WHERE l.owner_id=%s AND o.status='Pending' ORDER BY o.offerer_id,o.id FOR UPDATE OF o""",(pid,)).fetchall()
+        for offer in offers:
+            for name in trade_offer_bots(offer):
+                add_bot(c,offer["offerer_id"],name)
+        # Keep opposing armies' trophies, completed operations and alliance reward ledgers.
+        c.execute("DELETE FROM army_members WHERE player_id=%s",(pid,))
+        c.execute("DELETE FROM command_origins WHERE player_id=%s",(pid,))
+        c.execute("UPDATE army_proposals SET approved_by=NULL WHERE approved_by=%s",(pid,))
+        for a in armies:
+            aid=a["id"]
+            c.execute("DELETE FROM v28_invites WHERE %s IN (host,guest)",(aid,))
+            c.execute("DELETE FROM alliance_chat WHERE author=%s",(aid,))
+            c.execute("UPDATE alliances SET status='closed' WHERE %s IN (sender,recipient)",(aid,))
+            c.execute("UPDATE armies SET pledge=NULL,helper=NULL WHERE pledge IN (SELECT id FROM alliances WHERE %s IN(sender,recipient))",(aid,))
+            c.execute("UPDATE war_duels SET status='closed' WHERE %s IN(attacker,defender) AND status='pending'",(aid,))
+            # Remove the name from any reinforcements in historical war reports.
+            for row in c.execute("SELECT id,report FROM war_duels WHERE report IS NOT NULL AND strpos(report::text,%s)>0 FOR UPDATE",(a["name"],)).fetchall():
+                for side in row["report"]["teams"]:
+                    for lane in side:
+                        for unit in lane:
+                            if unit["name"].endswith(" · "+a["name"]):
+                                unit["name"]="Former ally"
+                c.execute("UPDATE war_duels SET report=%s WHERE id=%s",(Jsonb(row["report"]),row["id"]))
+            c.execute("DELETE FROM command_ai WHERE army_id=%s",(aid,))
+            c.execute("""UPDATE armies SET creator_id=NULL,retired=true,name=%s,treasury=0,formation=NULL,
+                defend=false,merchant_stock='[]',helper=NULL,pledge=NULL,rank='Bronze',badge='Shield',tint='Ice',
+                trophies=0,war_games=0,war_wins=0 WHERE id=%s""",(f"[retired {aid}]",aid))
+        for row in c.execute("SELECT id,combatants FROM v2_army_bosses WHERE combatants @> %s FOR UPDATE",
+                             (Jsonb([{"player_id":pid}]),)).fetchall():
+            for unit in row["combatants"]:
+                if unit["player_id"]==pid:
+                    unit.update(username="Former player",player_id=0)
+            c.execute("UPDATE v2_army_bosses SET combatants=%s WHERE id=%s",(Jsonb(row["combatants"]),row["id"]))
+        # Recheck the session at commit, after taking all locks. Roll back everything on logout.
+        if not c.execute("""DELETE FROM players WHERE id=%s AND password_hash=%s AND EXISTS
+            (SELECT 1 FROM tokens WHERE player_id=%s AND token_hash=%s AND expires_at>%s) RETURNING id""",
+            (pid,auth["password_hash"],pid,token_hash(access_key(request)),time.time())).fetchone():
+            raise HTTPException(401,"Sign in again.")
+    clear_cookie(request,response)
+    return {"message":"Account deleted."}
+
+
+# SKU, display title, price, shop. All prices, rewards and selections are server-side.
+V28_GOODS = {
+    "power": ("500 Energon",250,"merchant"),
+    "epic": ("Epic capsule",175,"merchant"),
+    "legendary": ("Legendary capsule",300,"merchant"),
+    "drill": ("Train one recruit +1 level",200,"merchant"),
+    "restock": ("Refresh all five offers",125,"merchant"),
+    "fuel": ("1,000 Energon",30,"boss"),
+    "army": ("500 personal Army Tokens",35,"boss"),
+    "core": ("1 Matrix Core",60,"boss"),
+    "elite": ("Elite recruitment ticket",80,"boss"),
+    "Eclipse": ("☾ Eclipse emblem",100,"boss"),
+    "Tempest": ("⚡ Tempest emblem",150,"boss")
+}
+V28_EMBLEMS=("Eclipse","Tempest")
+
+
+def owned_emblems(c,pid):
+    return BADGES+tuple(c.execute("SELECT emblems FROM players WHERE id=%s",(pid,)).fetchone()["emblems"])
+
+
+def supply_view(c,pid):
+    w=c.execute("""SELECT boss_tokens,army_tokens,elite_tickets,supply_version,emblems,energon,matrix_cores
+                     FROM players WHERE id=%s""",(pid,)).fetchone()
+    w["world"]=v2_selected_world(c,pid)
+    w["world_name"]=V2_WORLD_NAMES[w["world"]]
+    w["goods"]=[dict(sku=k,title=t,price=p,shop=s,owned=k in w["emblems"]) for k,(t,p,s) in V28_GOODS.items()]
+    return w
+
+
+class SupplyOrder(BaseModel):
+    sku: str = Field(max_length=32)
+    version: int = Field(ge=0,le=9223372036854775807,strict=True)
+    payment: str = Field(max_length=12)
+    target: int = Field(default=0,ge=0,le=2147483647)
+    world: int = 0
+
+
+@app.get("/api/v1/armies/supplies")
+def shop_view(player=Depends(current_player)):
+    with db() as c:
+        return supply_view(c,player["id"])
+
+
+@app.post("/api/v1/armies/supplies")
+def buy_supply(data: SupplyOrder,player=Depends(current_player)):
+    pid=player["id"]
+    sku=data.sku
+    war_check(sku in V28_GOODS or sku=="redeem","Unknown item.")
+    title,price,shop=V28_GOODS.get(sku,("Elite upgrade",1,"ticket"))
+    sources={"merchant":("personal","treasury"),"boss":("boss",),"ticket":("ticket",)}
+    war_check(data.payment in sources[shop],"Choose the correct currency.")
+    with db() as c:
+        m=require_army(c,pid,lock=True)
+        aid=m["army_id"]
+        if data.payment=="treasury":
+            require_army_spender(m)
+        p=c.execute("""SELECT supply_version,emblems FROM players WHERE id=%s FOR UPDATE""",(pid,)).fetchone()
+        war_check(p["supply_version"]==data.version,"This order has changed. Refresh before buying again.")
+        debit={
+            "treasury":"UPDATE armies SET treasury=treasury-%s WHERE id=%s AND treasury>=%s",
+            "personal":"UPDATE players SET army_tokens=army_tokens-%s WHERE id=%s AND army_tokens>=%s",
+            "boss":"UPDATE players SET boss_tokens=boss_tokens-%s WHERE id=%s AND boss_tokens>=%s",
+            "ticket":"UPDATE players SET elite_tickets=elite_tickets-%s WHERE id=%s AND elite_tickets>=%s"
+        }[data.payment]
+        war_check(c.execute(debit,(price,aid if data.payment=="treasury" else pid,price)).rowcount,"Not enough funds for this purchase.")
+        if sku in ("epic","legendary"):
+            world=v2_selected_world(c,pid)
+            war_check(data.world==world,"Your selected world changed. Refresh the Merchant.")
+            bot=secrets.choice(v2_world_pool(world,sku.title()))
+            bonus=add_bot(c,pid,bot)
+            title=f"{bot} · {sku.title()}"+(f" · +{bonus} set Energon" if bonus else "")
+        elif sku=="restock":
+            c.execute("UPDATE armies SET merchant_stock=%s,merchant_refreshed=%s WHERE id=%s",
+                      (Jsonb(make_merchant_stock(m["rank"])),time.time(),aid))
+        elif sku=="drill":
+            war_check(c.execute("""UPDATE command_ai SET level=level+1 WHERE army_id=%s AND id=%s
+                        AND grade>=0 AND level<30""",(aid,data.target)).rowcount,"Select an active recruit below level 30.")
+        elif sku=="redeem":
+            war_check(c.execute("""UPDATE command_ai SET elite=true WHERE army_id=%s AND id=%s
+                      AND grade=-1 AND NOT elite""",(aid,data.target)).rowcount,"Choose a non-Elite applicant.")
+            title="Applicant upgraded to Elite. Accept them in AI recruits"
+        elif sku in V28_EMBLEMS:
+            war_check(sku not in p["emblems"],"You already own this emblem.")
+            c.execute("UPDATE players SET emblems=%s WHERE id=%s",(Jsonb(p["emblems"]+[sku]),pid))
+            c.execute("UPDATE armies SET badge=%s WHERE id=%s",(sku,aid))
+        else:
+            c.execute("""UPDATE players SET energon=energon+%s,army_tokens=army_tokens+%s,
+                     matrix_cores=matrix_cores+%s,core_version=core_version+%s,elite_tickets=elite_tickets+%s
+                     WHERE id=%s""",({"power":500,"fuel":1000}.get(sku,0),500 if sku=="army" else 0,
+                                    int(sku=="core"),int(sku=="core"),int(sku=="elite"),pid))
+        c.execute("UPDATE players SET supply_version=supply_version+1 WHERE id=%s",(pid,))
+        return {"message":title+".","wallet":supply_view(c,pid)}
+
+
+@app.on_event("startup")
+async def start_v2_boss_worker():
+    app.state.v2_boss_task = asyncio.create_task(v2_boss_worker())
