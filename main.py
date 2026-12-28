@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 
 # ============================================================
-# TRANSFORMERS SLOTS ONLINE V2.9
+# TRANSFORMERS SLOTS ONLINE V3.0
 # ============================================================
 
 app = FastAPI(title="Transformers Slots Online")
@@ -192,6 +192,29 @@ PROFILE_DESCRIPTIONS = {
     "Unicron": "A colossal cosmic entity capable of consuming entire worlds.",
     "Metroplex": "The Autobot titan that transforms into the famed Autobot city"
 }
+
+# Original two-world pools also define the established Army stock and set requirements.
+LEGACY_BOTS = {r:tuple(names) for r,names in BOTS.items()}
+V30_DATA = {
+    "Clocker":    ("Common",    (45,86,65,48,45), "A quick starter who knows the best line through a crowded track."),
+    "Brakedown":  ("Common",    (62,58,90,74,50), "A veteran racer who taught Clocker to read the road ahead."),
+    "Ransack":    ("Rare",      (52,88,79,48,69), "A motorcycle racer who slips through narrow gaps."),
+    "Crumplezone":("Rare",      (94,71,45,93,80), "Ransack’s teammate favours a heavy chassis that can take a hit."),
+    "Dirt Boss":  ("Epic",      (89,77,65,96,80), "An off-road specialist who holds his line in the dunes."),
+    "Road Rocket":("Epic",      (66,94,86,62,70), "A motorcycle racer who can find a shortcut in a maze of turns."),
+    "Hot Shot":   ("Legendary", (80,97,83,78,84), "An ambitious challenger who came to Velocitron to race Override."),
+    "Scourge":    ("Legendary", (97,79,86,98,93), "A heavy contender in the Speedia 500 who powers through rough terrain."),
+    "Blurr":      ("Mythic",    (71,100,95,76,82),"A lightning-fast racer with a gift for timing the final sprint."),
+    "Override":   ("Mythic",    (86,99,94,92,89), "Velocitron’s leader sets the pace on her home circuit.")
+}
+V30_NAMES=tuple(V30_DATA)
+V30_POOL={r:tuple(n for n in V30_NAMES if V30_DATA[n][0]==r) for r in BOTS}
+for _r,_names in V30_POOL.items():
+    BOTS[_r].extend(_names)
+for _n,(_, _stats,_desc) in V30_DATA.items():
+    PROFILE_STATS[_n]=_stats
+    PROFILE_DESCRIPTIONS[_n]=_desc
+
 
 PROFILE_IMAGE_PAGES = {
     name: name + " (Transformers)"
@@ -814,7 +837,9 @@ def logout(request: Request,response: Response):
 
 @app.get("/api/v1/player/me")
 def me(player=Depends(current_player)):
-    return dict(player)
+    with db() as c:
+        inbox=idea_owner(c)==player["id"]
+    return dict(player,idea_inbox=inbox)
 
 
 @app.get("/api/v1/player/collection")
@@ -1102,6 +1127,8 @@ def transformer_image(transformer: str, player=Depends(current_player)):
         return {"image_url": "/profile-images/" + urllib.parse.quote(transformer),
                 "source_url": None, "attribution": "Game profile artwork"}
 
+    if transformer in V30_NAMES:
+        return {"image_url":None,"source_url":None}
     cached = PROFILE_IMAGE_CACHE.get(transformer)
     now = time.time()
     if cached and cached[0] > now:
@@ -1185,10 +1212,8 @@ def spin(player=Depends(current_player)):
         if row["energon"] < SPIN_COST:
             raise HTTPException(400, "Not enough Energon.")
 
-        capsule = weighted_choice(CAPSULE_ODDS)
-        rarity = weighted_choice(CAPSULE_CONTENTS[capsule])
         world = v2_selected_world(con, player['id'])
-        transformer = random.choice(v2_world_pool(world, rarity))
+        capsule,rarity,transformer=draw_capsule(world)
 
         balance = row["energon"] - SPIN_COST
 
@@ -1237,9 +1262,7 @@ def spin_multiple(data: MassSpinRequest, player=Depends(current_player)):
 
         world = v2_selected_world(con, player['id'])
         for _ in range(data.count):
-            capsule = weighted_choice(CAPSULE_ODDS)
-            rarity = weighted_choice(CAPSULE_CONTENTS[capsule])
-            transformer = random.choice(v2_world_pool(world, rarity))
+            capsule,rarity,transformer=draw_capsule(world)
             add_bot(con, player["id"], transformer, checkpoint=False)
             results.append({
                 "capsule": capsule,
@@ -2056,13 +2079,103 @@ th,td{padding:8px 5px}
 #aurora-panel button:focus-visible{outline:2px solid white;outline-offset:2px}
 @media(max-width:560px){#aurora-panel .au-grid{grid-template-columns:repeat(6,minmax(0,1fr))}#aurora-panel .au-pick{grid-column:span 2}#aurora-panel .au-pick:nth-child(4){grid-column:2/span 2}#aurora-panel .au-row span{font-size:11px}}
 
+
+/* V3.0 · Circuit Cup */
+#racing{position:relative;overflow:hidden;background:#09182b;border-color:#284862;padding:clamp(11px,2vw,22px);--race:#96f1cb;--ash:#adbed0}
+#racing button{min-height:42px;padding:9px 13px;font-size:14px}
+#racing button:focus-visible,#racing select:focus-visible{outline:3px solid #79eace;outline-offset:1px}
+.v30-promo,.r30head,.r30-row,.r30-result{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.v30-promo,#racing .r30-lock{position:relative;isolation:isolate;overflow:hidden;border:1px solid #427977;border-radius:12px;background:radial-gradient(ellipse at 72% 90%,#296e6b66,transparent 55%),linear-gradient(110deg,#0b1b30,#15334a);padding:clamp(14px,2vw,22px);margin:16px 0;flex-wrap:wrap}
+.v30-promo:after,.r30-lock:after{content:"";position:absolute;right:-30px;top:-60px;height:340px;width:40%;z-index:-1;transform:skewX(-33deg);background:repeating-conic-gradient(#84ecdc13 0 25%,transparent 25% 50%) 0 0/42px 42px;border-left:22px solid #6bf7d52a;box-shadow:-10px 0 #15334a,-16px 0 #70fbdb40}
+.v30-promo small,#racing small{color:#89eac9;font-weight:bold;font-size:11px;letter-spacing:1.5px}
+.v30-promo h3,#racing h2{font-weight:900;font-style:italic;font-size:clamp(26px,5vw,36px);letter-spacing:-1px;color:white;margin:4px 0}
+.v30-promo button,#racing .r30gold,.r30gold{color:#071a2a;background:#ffcb66;border:1px solid #ffe19b;font-weight:800}
+.v30-promo button:hover,#racing .r30gold:hover,.r30gold:hover{background:#ffdd93}
+#v30-progress{color:#c2dae9;font-size:14px;line-height:1.5}
+.v30-world{border-left:4px solid #ffad6e;background:linear-gradient(120deg,#272443,#132539)}
+.r30-crest{height:100px;width:125px;max-width:100%;filter:drop-shadow(0 4px 6px #06122499)}
+#v30-detail{display:block;resize:vertical;background:#071426;color:#ecfaff;width:100%;font:16px/1.5 Arial;padding:12px;margin:7px 0 13px;border:1px solid #46627e;border-radius:8px}
+#v30-reply{color:#9fdbc9}
+.i30{overflow-wrap:anywhere}
+.i30 small{color:#a6c6e9}
+.i30 h3{margin:8px 0}
+.i30 p{white-space:pre-wrap;line-height:1.45}
+.i30 strong{color:#7bedd1}
+.i30 button{margin-top:9px}
+#r30-wallet{text-align:right}
+#r30-wallet b{display:block;font-size:23px;color:#ffd17a;margin:4px 0}
+#r30-tabs{display:flex;gap:6px;margin:13px 0}
+#r30-tabs button{flex:1;color:#b8cfe6;background:#142940;border-color:#2e4760}
+#r30-tabs button[aria-pressed=true]{background:#234646;color:#99ffdc;border-color:#69d4bf}
+#r30-content{scroll-margin-top:14px}
+#r30-msg:not(:empty){padding:14px 10px;border-radius:10px;background:#113333;color:#a5fad3;margin-bottom:12px}
+#r30-msg.oops:not(:empty){background:#42282f;color:#ffc2c8}
+#racing p{font:14px/1.5 Arial;color:#b2cadd;margin:10px 0 14px}
+#racing h3{font-size:21px;color:#f2f6ff;margin:4px 0}
+.r30-row>span{color:#98e4d1;font-weight:bold;font-size:13px}
+.r30-row>b{font-size:20px;color:var(--race)}
+.r30-result,.r30-team,.r30-map,.r30-live,.r30-help,.r30-stock>div{border:1px solid #2a435e;border-radius:12px;padding:14px;background:linear-gradient(135deg,#14283f,#101f32);min-width:0}
+.r30-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:12px;align-items:start}
+#racing .r30-map p,#racing .r30-live p{margin-bottom:0}
+#track30{display:block;width:100%;height:auto;border-radius:10px;margin:12px 0;background:#081624;border:1px solid #29516a}
+.r30-tracks{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px}
+#racing .r30-tracks button{padding:6px 0;border:1px solid #34485a;background:#0e2032;color:#c6d6ee}
+#racing .r30-tracks .won{color:#8af9bb;border-color:#427d70}
+#racing .r30-tracks button[aria-pressed=true]{color:#0b2532;background:var(--race)}
+.r30-team label{margin:5px 0 0}
+.r30-team label span{display:flex;justify-content:space-between;color:#a8c3df;font-size:14px}
+.r30-team label strong{color:var(--race)}
+.r30-team select{padding:10px;margin:5px 0 10px}
+#racing #r30-start{width:100%;font-size:16px;min-height:49px;margin-top:7px}
+.r30-note{text-align:center;margin-top:10px;font-size:13px;color:var(--ash)}
+.r30-help{margin-top:12px}
+.r30-help summary{cursor:pointer;font-weight:bold;color:#a2d7fc}
+.r30-result{background:#153638;border-color:#3a6e67;margin-bottom:12px;flex-wrap:wrap}
+.r30-result strong{display:block;margin:5px 0 0}
+.r30-result span{font-size:14px;color:#ffe18d}
+.r30-markers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.r30-markers span{background:#0c1c2e;padding:9px 10px;color:var(--crew);border-top:3px solid var(--crew);font-size:14px;font-weight:bold}
+.r30-markers b{float:right;color:#d9e5ee}
+.r30-boost{margin-top:16px}
+.r30-boost strong{display:block;font-size:20px;margin-top:4px}
+#racing #r30-boost{min-height:56px;min-width:30%;font-size:20px;font-style:italic;touch-action:manipulation;background:#ffc468;border-color:#fff0af;color:#111d2f}
+#racing #r30-boost.green{background:#76ffbd;border-color:white;box-shadow:0 0 22px #6dffcd45}
+.r30-stock{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:10px}
+.r30-stock strong{display:block;font-size:17px;margin:8px 0 15px}
+.r30-stock button{width:100%;margin-top:4px}
+.r30-table{overflow:auto}
+.r30-table .mine{color:#9affd9;background:#123638}
+.r30-table td:nth-child(2){overflow-wrap:anywhere}
+@media(max-width:840px){
+.r30-layout{grid-template-columns:1fr}
+.r30-tracks{grid-template-columns:repeat(5,minmax(0,1fr))}
+#racing .r30-row h3{font-size:19px}
+#racing small,.v30-promo small{font-size:10px;letter-spacing:1px}
+#racing .r30head h2{font-size:26px}
+#racing button{padding:8px 6px;font-size:13px}
+#racing .r30-live,#racing .r30-map,#racing .r30-team{padding:10px}
+#racing .r30-live{border:0;padding:6px 0;background:none}
+.r30-markers{gap:4px}
+.r30-markers span{font-size:13px;padding:8px 4px;text-align:center}
+.r30-markers b{display:block;float:none;margin-top:5px}
+.r30-table td,.r30-table th{font-size:13px;padding:9px 5px}
+#racing #r30-boost{min-width:43%;font-size:17px}
+}
+
+.r30-links{display:flex;gap:8px;flex-wrap:wrap}
+.r30-links h3{margin:5px 0;width:100%}
+.r30-links button{flex-grow:1}
+.r30-links [hidden]{display:none}
+.i30 div{display:flex;gap:6px;flex-wrap:wrap}
+.i30 button{flex-grow:1;padding:8px}
+
 </style>
 </head>
 
 <body>
 
 <header>
-<h1>Transformers Slots <span class="version">v2.9</span></h1>
+<h1>Transformers Slots <span class="version">v3.0</span></h1>
 <p>ONLINE GAME • COLLECT • TRADE • COMPETE</p>
 </header>
 
@@ -2083,6 +2196,7 @@ th,td{padding:8px 5px}
 <button onclick="showPage('leaderboards',this)">Leaderboards</button>
 <button onclick="showPage('showcases',this)">Showcases</button>
 <button onclick="showPage('worlds',this)">Worlds</button>
+<button id="v30-nav" onclick="showPage('racing',this)">Racing</button>
 <button onclick="showPage('missions',this)">Missions</button>
 <button onclick="showPage('hangars',this)">Hangars</button>
 <button onclick="showPage('achievements',this)">Achievements</button>
@@ -2147,20 +2261,55 @@ th,td{padding:8px 5px}
 <div class="stat">Your Energon<strong id="homeEnergon">0</strong></div>
 <div class="stat">Collection<strong id="homeCollection">0</strong></div>
 
+<div class="v30-promo">
+    <div><small>WORLD 03 &nbsp; / &nbsp; CIRCUIT CUP</small><h3>Velocitron</h3>
+    <div id="v30-progress">Finish Earth to enter the races.</div></div>
+    <button onclick="showPage('racing',document.getElementById('v30-nav'))">Go to Racing ›</button>
+</div>
 <div class="card">
 <h3>Hourly Energon</h3>
 <p>Collect 100 Energon every hour.</p>
 <button onclick="claimHourly()">Claim 100 Energon</button>
 </div>
 
-<div class="card">
+<div class="card r30-links">
 <h3>Quick links</h3>
+<button onclick="showPage('ideas')">Suggest a Feature</button>
+<button id="v30-private" hidden onclick="showPage('inbox')">Suggestions Inbox</button>
 <button onclick="showPage('spin')">Open Slots</button>
 <button onclick="showPage('collection')">View Collection</button>
 <button onclick="showPage('quiz')">Take Quiz</button>
 </div>
 </section>
 
+
+<section id="racing" class="panel">
+    <div class="r30head">
+        <div><small>WORLD 03 &nbsp; / &nbsp; CIRCUIT CUP</small><h2>Velocitron</h2></div>
+        <div id="r30-wallet"></div>
+    </div>
+    <div id="r30-tabs"></div>
+    <div role="status" id="r30-msg"></div>
+    <div id="r30-content"></div>
+</section>
+<section id="ideas" class="panel">
+    <h2>Suggest a Feature</h2>
+    <p>Send a game idea privately to TFSlotsOwner. Your username and submission time are included. Leave out passwords and personal details.</p>
+    <form id="v30-send" onsubmit="sendIdea(event)">
+        <label>Title<input id="v30-subject" required maxlength="80" placeholder="Name your idea"></label>
+        <label>Description<textarea id="v30-detail" required maxlength="1200" rows="6" placeholder="How would this work in the game?"></textarea></label>
+        <p role="status" id="v30-reply"></p>
+        <button id="v30-submit" disabled>Send suggestion</button>
+        <button class="secondary" type="button" onclick="showPage('home')">Back home</button>
+    </form>
+</section>
+<section id="inbox" class="panel">
+    <h2>Suggestions Inbox</h2>
+    <button class="secondary" onclick="showPage('home')">Back home</button>
+    <button id="v30-refresh" onclick="loadIdeas()">Refresh inbox</button>
+    <p id="v30-result" role="status"></p>
+    <div id="v30-ideas"></div>
+</section>
 
 <section id="worlds" class="panel">
 <h2>Worlds</h2>
@@ -2186,6 +2335,9 @@ th,td{padding:8px 5px}
 
 <section id="updates" class="panel">
     <h2>Update Log</h2>
+    <div class="card"><h3>UPDATE 3.0 · Velocitron</h3>
+    <p>Finish Earth to unlock 10 new Transformers, relay racing and the Racing Merchant. Win all 10 circuits to earn the Velocitron Champion title and 1,000 Racing Credits.</p>
+    <p>Choose a lane to deploy your full raid team or place each bot yourself. All 15 levels have been rebalanced. Send game ideas to TFSlotsOwner from Home.</p></div>
     <div class="card"><h3>UPDATE 2.9 · Army Bases</h3><p>Open Armies to build your own 10×10 base. Tap Headquarters to manage your Army, build facilities to unlock features and launch raids immediately. Fill all available building plots before expanding. Each rank unlocks one more expansion, up to 26×26 at Prime.</p></div>
     <div class="card"><h3>UPDATE 2.8 · The Boss Update</h3><p>Fight with up to eight Transformers and your AI recruits. Invite allies, take on eight difficulties and join the weekly World Boss. Spend Boss Tokens at the Boss Shop. Find five rotating Transformers and new supplies at the Merchant.</p><p>Optional 30-day sign-in and account deletion are now available.</p></div>
     <div class="card"><h3>UPDATE 2.7 · Army Wars</h3><p>Challenge other commanders in three lanes, reinforce allies and climb the trophy leaderboard. Train recruits to level 30, scout elite applicants and advance from Gold to Prime.</p></div>
@@ -2235,8 +2387,8 @@ th,td{padding:8px 5px}
 <div class="card">Rare: 25%</div>
 <div class="card">Epic: 17%</div>
 <div class="card">Legendary: 11%</div>
-<div class="card">Mythic: 5%</div>
-<div class="card">Godly: 2%</div>
+<div class="card" id="v30-odds">Mythic: 5%</div>
+<div class="card" id="v30-godly">Godly: 2%</div>
 </section>
 
 
@@ -2371,7 +2523,7 @@ th,td{padding:8px 5px}
 
 </main>
 
-<footer>Transformers Slots Online • V2.9</footer>
+<footer>Transformers Slots Online • V3.0</footer>
 
 
 <script>
@@ -2468,6 +2620,10 @@ function showPage(page, button=null) {
 
     if (page === "bounties") loadBounties();
     if (page === "worlds") v2LoadWorlds();
+    raceLeave();
+    if(page==="racing")raceEnter();
+    if(page==="ideas")ideaForm();
+    if(page==="inbox")loadIdeas();
     if (page === "missions") v2LoadMissions();
     if (page === "hangars") v2LoadHangar();
     if (page === "achievements") v2LoadAchievements();
@@ -2548,6 +2704,7 @@ async function refreshPlayer() {
     const p = await api("/player/me");
 
     currentUsername = p.username;
+    document.getElementById("v30-private").hidden=!p.idea_inbox;
     sessionPlayerId=p.id;
     document.getElementById("signedAs").textContent="Signed in as "+currentUsername;
 
@@ -2697,6 +2854,12 @@ async function loadCollection() {
         const d = await api("/player/collection");
         if (owner !== currentUsername) return;
         v22CollectionSummary(d.summary);
+        const earthSet=d.summary.sets.find(x=>x.name==="Earth Completionist");
+        const full=d.summary.sets.find(x=>x.name==="Velocitron Completionist");
+        const clearedEarth=earthSet?.completed&&d.summary.sets.some(x=>x.name==="Cybertron Completionist"&&x.completed);
+        document.getElementById("v30-progress").textContent=clearedEarth?
+            "10 tracks · "+(full?.owned.length||0)+" / 10 collected":
+            (earthSet?.owned.length||0)+" / 20 on Earth · Complete Earth to race.";
         updateEnergon(d.energon);
         currentCollection = d.collection || [];
 
@@ -2918,7 +3081,7 @@ function renderProfileFallback(transformer, rarity) {
     const initials = transformer.split(/\s+/).map(part => part[0]).slice(0,2).join("").toUpperCase();
     area.innerHTML = `
         <div class="profile-art-fallback">
-            <div class="profile-art-mark">${escapeHTML(initials)}</div>
+            ${pitBadge(transformer)||'<div class="profile-art-mark">'+escapeHTML(initials)+'</div>'}
             <strong>${escapeHTML(transformer)}</strong>
             <span>${escapeHTML(rarity)}</span>
 
@@ -3681,7 +3844,7 @@ function v21CatalogueCard(b) {
     const initials = b.name.split(" ").map(s=>s[0]).join("").slice(0,3).toUpperCase();
     return '<article class="v21-bot v21-'+rarity+(b.owned?' v21-owned':' v21-unowned')+'" data-name="'+v2E(b.name)+'" data-owned="'+(b.owned?'yes':'no')+'">' +
         '<div class="v21-portrait"><div class="v21-art-fallback" aria-hidden="true">'+
-        (b.owned?auroraBadge(b.name)||'<span class="v21-initials">'+v2E(initials)+'</span>':'<span class="v21-silhouette"></span>')+
+        (b.owned?pitBadge(b.name)||auroraBadge(b.name)||'<span class="v21-initials">'+v2E(initials)+'</span>':'<span class="v21-silhouette"></span>')+
         '</div></div>'+
         '<div class="v21-caption"><strong>'+v2E(b.name)+'</strong><span class="v21-rarity">'+v2E(b.rarity)+'</span><small>'+ (b.owned?'✓ Collected':'Not collected')+'</small></div>'+
         '</article>';
@@ -3707,10 +3870,11 @@ async function v2LoadWorlds() {
         const total=d.worlds.reduce((sum,w)=>sum+w.catalogue.length,0);
         const collected=d.worlds.reduce((sum,w)=>sum+w.owned,0);
         el.innerHTML='<div class="card v21-total"><h3>World Catalogue</h3><p>'+collected+' / '+total+' Transformers collected</p>'+v2Bar(collected,total)+'</div>'+
-            '<div id="aurora-panel"></div>'+d.worlds.map(w=>'<div class="card v2-world '+(w.id===2?'v2-earth':'v2-cybertron')+'">'+
-            '<h3>'+v2E(w.name)+'</h3><p>'+ (w.id===1?'Your original home world.':'A second planet with a different capsule catalogue and daily and weekly missions.')+'</p>'+
+            '<div id="aurora-panel"></div>'+d.worlds.map(w=>'<div class="card v2-world '+(w.id===3?'v30-world':w.id===2?'v2-earth':'v2-cybertron')+'">'+
+            '<h3>'+v2E(w.name)+'</h3><p>'+ (w.id===1?'Your original home world.':w.id===3?'The Speed Planet. Ten racers from Common to Mythic, with no Godly drops.':'A second planet with a different capsule catalogue and daily and weekly missions.')+'</p>'+
             '<p>'+w.owned+' / '+w.catalogue.length+' Transformers collected</p>'+v2Bar(w.owned,w.catalogue.length)+
-            (!w.unlocked?'<p>Locked: collect all '+cyber.catalogue.length+' Cybertron Transformers ('+cyber.owned+'/'+cyber.catalogue.length+').</p>':
+            (w.id===3&&w.unlocked?'<button class="r30gold" onclick="showPage(&quot;racing&quot;,document.getElementById(&quot;v30-nav&quot;))">Go to Racing</button> ':"")+
+            (!w.unlocked&&w.id===3?'<p>Collect all 20 Earth Transformers to unlock Velocitron. You have '+d.worlds[1].owned+'/20.</p>':!w.unlocked?'<p>Locked: collect all '+cyber.catalogue.length+' Cybertron Transformers ('+cyber.owned+'/'+cyber.catalogue.length+').</p>':
               '<button '+(d.selected_world===w.id?'disabled':'')+' onclick="v2SelectWorld('+w.id+')">'+(d.selected_world===w.id?'Selected':'Travel to '+v2E(w.name))+'</button>')+
             '<details open><summary>Transformer catalogue</summary>'+v21CatalogueGroups(w.catalogue)+'</details></div>').join("");
         auroraStart(d.worlds[1]);
@@ -3727,7 +3891,11 @@ async function v2SelectWorld(world) {
 }
 async function v2SlotWorld() {
     const user=currentUsername;
-    try {const d=await api("/worlds"); if(user===currentUsername) document.getElementById("v2-slot-world").textContent=d.worlds.find(w=>w.id===d.selected_world)?.name || "Cybertron";} catch(e) {}
+    try {const d=await api("/worlds"); if(user===currentUsername){
+        document.getElementById("v2-slot-world").textContent=d.worlds.find(w=>w.id===d.selected_world)?.name || "Cybertron";
+        document.getElementById("v30-odds").textContent=d.selected_world===3?"Mythic: 7% · Highest capsule on Velocitron":"Mythic: 5%";
+        document.getElementById("v30-godly").hidden=d.selected_world===3;
+    }} catch(e) {}
 }
 async function v2LoadMissions() {
     const el=document.getElementById("v2-mission-list"), user=currentUsername;
@@ -4099,6 +4267,456 @@ function drawSiege(canvas,b,playing,elapsed){
 }
 
 
+
+const by30=id=>document.getElementById(id);
+function pitBadge(name){
+    const n=["Clocker","Brakedown","Ransack","Crumplezone","Dirt Boss","Road Rocket","Hot Shot","Scourge","Blurr","Override"].indexOf(name);
+    if(n<0)return "";
+    const color=["#93daff","#dfb780","#ff7669","#9ad956","#c5a4ff","#ff6c88","#ffd058","#7ae9c8","#56bcff","#ffada1"][n];
+    return `<svg class="r30-crest" viewBox="0 0 136 108" aria-hidden="true" style="color:${color}">
+        <path fill="#081426" stroke="currentColor" stroke-width="2" d="M19 18L68 4 117 18 112 73 68 103 24 73Z"/>
+        <path fill="currentColor" d="M8 35h42L25 47H8zm120 0H86l25 12h17zM15 51h19l-4 5H15zm106 0H102l4 5h15zM44 78h48L68 93Z"/>
+        <text x="68" y="26" text-anchor="middle" font-size="10" font-weight="bold" fill="white" letter-spacing="2">CIRCUIT</text>
+        <text x="68" y="69" text-anchor="middle" font-family="Arial" font-weight="1000" font-style="italic" font-size="49" fill="currentColor">${String(n+1).padStart(2,"0")}</text></svg>`;
+}
+const date30=t=>new Date(t*1000).toLocaleString();
+let ideaBusy=false,ideaTimer=0,reviewEpoch=0;
+function ideaCooldown(seconds){
+    clearTimeout(ideaTimer);
+    if(seconds<=0){
+        by30("v30-submit").disabled=false;
+        by30("v30-reply").textContent="One suggestion every 24 hours.";
+        return;
+    }
+    by30("v30-submit").disabled=true;
+    ideaTimer=setTimeout(()=>{if(v2Active("ideas"))ideaForm()},seconds*1000+150);
+}
+async function ideaForm(){
+    if(ideaBusy)return;
+    by30("v30-submit").disabled=true;
+    by30("v30-reply").textContent="Checking availability…";
+    try{
+        const d=await api("/ideas");
+        if(!d.ready){by30("v30-reply").textContent="The inbox is currently unavailable.";return}
+        const wait=d.next_time-d.now;
+        if(wait>0)by30("v30-reply").textContent="You can send another idea on "+date30(d.next_time)+".";
+        ideaCooldown(wait);
+    }catch(e){by30("v30-reply").textContent=e.message}
+}
+async function sendIdea(ev){
+    ev.preventDefault();
+    if(ideaBusy||by30("v30-submit").disabled)return;
+    by30("v30-submit").disabled=true;ideaBusy=true;
+    const out=by30("v30-reply");
+    try{
+        const r=await api("/ideas","POST",{title:by30("v30-subject").value.trim(),detail:by30("v30-detail").value.trim()});
+        by30("v30-send").reset();
+        out.textContent=r.message+" Next suggestion available on "+date30(r.next_time)+".";
+        ideaCooldown(86400);
+    }catch(e){out.textContent=e.message;by30("v30-submit").disabled=false}
+    finally{ideaBusy=false}
+}
+function ideaCard(it){
+    return `<article class="card i30" id="idea30-${it.id}">
+        <small>${v2E(it.username)} · ${v2E(date30(it.submitted))}</small>
+        <h3>${v2E(it.title)}</h3><p>${v2E(it.detail)}</p>
+        <strong>${v2E(it.state)}</strong>
+        <div>${["Reviewed","Accepted","Rejected"].map((s,i)=>`<button ${s===it.state?"disabled":""} class="${i===2?"danger":i===0?"secondary":""}" onclick="decide30(${it.id},'${s}',${it.revision})">${["Mark reviewed","Accept","Reject"][i]}</button>`).join(" ")}</div></article>`;
+}
+let review30=[];
+async function loadIdeas(before=0){
+    const el=by30("v30-ideas"),epoch=++reviewEpoch;
+    if(!before){review30=[];el.textContent="Loading suggestions…"}
+    by30("v30-result").textContent="";
+    try{
+        const d=await api("/ideas/inbox?before="+before);
+        if(!v2Active("inbox")||epoch!==reviewEpoch)return;
+        review30=review30.concat(d.items);
+        el.innerHTML=review30.map(ideaCard).join("")||"<p>No suggestions yet.</p>";
+        if(d.more)el.insertAdjacentHTML("beforeend",`<button onclick="loadIdeas(${review30.at(-1).id})">Load older suggestions</button>`);
+    }catch(e){v2Error(el,e)}
+}
+async function decide30(id,state,revision){
+    const el=by30("idea30-"+id), it=review30.find(x=>x.id===id);
+    if(!el||!it)return;
+    el.querySelectorAll("button").forEach(b=>b.disabled=true);
+    by30("v30-result").textContent="";
+    try{
+        const reply=await api("/ideas/inbox/"+id,"POST",{state,revision});
+        Object.assign(it,reply);
+    }catch(e){by30("v30-result").textContent=e.message}
+    finally{el.outerHTML=ideaCard(it)}
+}
+
+
+
+// Pre-render each circuit once. Sample by distance so a corner does not change the race clock.
+function paintCircuit30(track){
+    const canvas=by30("track30"),g=canvas.getContext("2d");
+    const backdrop=document.createElement("canvas");
+    backdrop.width=840;backdrop.height=464;
+    const c=backdrop.getContext("2d"),tau=Math.PI*2;
+    const hues=["#61ead2","#ffc77e","#a490ff","#67c9ff","#e39ef3","#f69572","#84dcfb","#9ee79c","#78acff","#ffd66e"];
+    const tint=hues[track-1],trail=new Path2D();
+    let seed=47*track+82;
+    const random=()=>((seed=seed*16807%2147483647)/2147483647);
+    const line=(w,col,dash=[])=>{c.strokeStyle=col;c.lineWidth=w;c.setLineDash(dash);c.stroke(trail);c.setLineDash([])};
+    const bg=c.createRadialGradient(411,222,3,405,168,535);
+    bg.addColorStop(0,"#081225");bg.addColorStop(.56,"#0c2134");bg.addColorStop(1,"#152f43");
+    c.fillStyle=bg;c.fillRect(0,0,840,464);
+    // City blocks and lit windows around the outside of the elevated course.
+    c.save();c.translate(420,232);c.rotate(-.22);
+    for(let j=-8;j<=8;j++)for(let i=-12;i<=12;i++){
+        const x=i*43,y=j*43;
+        if(x*x/270**2+y*y/110**2<1)continue;
+        const z=random(),h=12+z*24,w=10+random()*25;
+        c.fillStyle="#07101ea8";c.fillRect(x+4,y+7,w,h);
+        c.fillStyle=z>.5?"#173043":"#102736";c.fillRect(x,y,w,h);
+        c.fillStyle=tint+"22";c.fillRect(x,y,w,2);
+        c.fillStyle="#081727";c.fillRect(x+3,y+4,w*.46,h*.49);
+        if(z>.42)for(let l=4;l<w-2;l+=4){c.fillStyle=random()>.82?"#ffd79c99":tint+"55";c.fillRect(x+l,y+h-4,2,2)}
+    }
+    c.restore();
+    const fade=c.createRadialGradient(420,232,65,420,232,256);
+    fade.addColorStop(0,"#071324");fade.addColorStop(1,"#07132400");
+    c.fillStyle=fade;c.fillRect(0,0,840,464);
+    const points=[],phase=track*.96;
+    const wav=t=>Math.cos(t);
+    let total=0;
+    for(let i=0;i<=720;i++){
+        const a=tau*i/720-Math.PI/2;
+        const x=420+318*wav(a)+25*wav(a*2+phase)+10*wav(3*a-phase);
+        const y=230+150*Math.sin(a)+16*wav(3*a+phase)+8*wav(2*a+track)+5*Math.sin(4*a+phase*2);
+        if(i)total+=Math.hypot(x-points[i-1].x,y-points[i-1].y);
+        points.push({x,y,dist:total});
+        if(i)trail.lineTo(x,y);else trail.moveTo(x,y);
+    }
+    trail.closePath();
+    function locate(p,off=0){
+        const at=Math.min(total,Math.max(0,p*total));
+        let l=0,h=720;
+        while(h-l>1){const m=(l+h)>>1;if(points[m].dist>at)h=m;else l=m}
+        const A=points[l],B=points[h],f=(at-A.dist)/(B.dist-A.dist),a=Math.atan2(B.y-A.y,B.x-A.x);
+        return {x:A.x+f*(B.x-A.x)-off*Math.sin(a),y:A.y+f*(B.y-A.y)+off*Math.cos(a),a};
+    }
+    c.lineJoin="round";
+    c.save();c.translate(0,11);line(117,"#010814bc");c.restore();
+    line(111,"#081529");line(105,"#354b59");line(100,"#112835");
+    line(95,tint);line(91,"#182334");line(88,"#617283",[12,13]);line(82,"#273748");
+    line(42,"#2e3e4e");line(41,"#91a7b765",[8,11]);line(38,"#2b3b4c");line(1.6,"#a4b8cc99",[8,11]);
+    for(let i=0;i<192;i++){
+        const pt=locate(i/192,i%2?49:-49);
+        c.save();c.translate(pt.x,pt.y);c.rotate(pt.a);c.fillStyle=i%24<6?"#fff4df":tint+"84";c.fillRect(-3,-1,6,2);c.restore();
+    }
+    for(let i=0;i<3;i++){
+        const pt=locate(i/3);
+        c.save();c.translate(pt.x,pt.y);c.rotate(pt.a);
+        if(i===0){
+            for(let j=0;j<16;j++)for(let x=0;x<3;x++){
+                c.fillStyle=(x+j)%2===0?"#f0fbff":"#0d1a25";c.fillRect(-8+x*5,-40+j*5,5,5);
+            }
+        }else{
+            c.fillStyle="#071c3380";c.fillRect(-6,-42,12,84);
+            c.strokeStyle=tint;c.lineWidth=2;
+            for(let y=-30;y<=30;y+=20){
+                c.beginPath();c.moveTo(-5,y-6);c.lineTo(3,y);c.lineTo(-5,y+6);c.stroke();
+            }
+        }
+        for(let side of [-1,1]){
+            c.fillStyle="#0d1426";c.fillRect(-16,side*49-6,32,12);
+            c.fillStyle=tint;c.fillRect(-14,side*49-2,28,4);
+        }
+        c.restore();
+    }
+    const title=(str,y,font,col)=>{
+        g.font=font;g.textAlign="center";g.fillStyle=col;
+        g.fillText(str,420,y);
+    };
+    const draw=(t,cars,powered,green)=>{
+        g.drawImage(backdrop,0,0);
+        const during=!!cars;
+        const v=during?t<0?String(Math.ceil(-t)):t<.56?"GO":t.toFixed(2)+"s":two30(track);
+        title(during?"CIRCUIT  /  "+two30(track):"SECTOR RELAY",199,"bold 15px Arial",tint);
+        title(v,250,"italic 900 52px Arial","#f6fcff");
+        if(during){
+            const f=cars[0].fraction;
+            g.fillStyle="#35475d";g.fillRect(340,267,160,7);
+            g.fillStyle=green?"#85ffbc":"#438f7e";g.fillRect(364,267,72,7);
+            g.fillStyle="#fff";g.fillRect(338+f*160,263,4,15);
+        }else{
+            const order=R30.data.tracks[track-1].order;
+            title([...order].map(a=>({S:"SPD",I:"INT",D:"DUR"})[a]).join("  ·  "),275,"bold 18px Arial","#a8c1d4")
+        }
+        const offsets=[-30,-10,10,30];
+        for(let i=3;i>=0;i--){
+            const p=cars?cars[i].at:0;
+            const pt=locate(p,offsets[i]),boost=i===0&&powered&&t>0;
+            g.save();g.translate(pt.x,pt.y);g.rotate(pt.a);
+            const colour=raceColours[i];
+            if(during&&p>0&&p<1){
+                const reach=boost?63:21;
+                const plume=g.createLinearGradient(-reach-12,0,-12,0);
+                plume.addColorStop(0,colour+"00");plume.addColorStop(1,colour);
+                g.fillStyle=plume;g.fillRect(-reach-12,-5,reach,3);g.fillRect(-reach-12,2,reach,3);
+                if(boost){g.fillStyle="#f2fff9";g.fillRect(-28,-3,18,6)}
+            }
+            g.fillStyle="#091223";g.fillRect(-15,-8,28,18);
+            g.fillStyle=colour;g.beginPath();g.moveTo(-14,-8);g.lineTo(4,-8);g.lineTo(17,-3);
+            g.lineTo(17,3);g.lineTo(4,8);g.lineTo(-14,8);g.lineTo(-11,0);g.closePath();g.fill();
+            g.fillStyle="#0a1b30";g.fillRect(-7,-5,12,10);
+            g.fillStyle="#c3edff";g.fillRect(3,-4,3,8);g.fillStyle="#f7fdff";g.fillRect(10,-2,6,4);
+            g.fillStyle="#fa855d";g.fillRect(-14,-6,3,4);g.fillRect(-14,2,3,4);
+            g.restore();
+            if(!i){
+                const tag=locate(p,-70);
+                g.fillStyle=colour;
+                g.fillRect(Math.max(0,Math.min(792,tag.x-24)),Math.max(2,Math.min(438,tag.y-12)),48,24);
+                g.fillStyle="#041c25";g.textAlign="center";g.font="900 16px Arial";
+                g.fillText("YOU",Math.max(24,Math.min(816,tag.x)),Math.max(20,Math.min(456,tag.y+6)));
+            }
+        }
+    };
+    return {draw};
+}
+
+
+
+const R30={data:null,epoch:0,tab:"track",track:0,team:[],busy:false,offset:0,frame:null,timer:null,armed:""};
+const raceAxes={S:"Speed",I:"Intelligence",D:"Durability"};
+const raceColours=["#8af9bb","#ff896e","#79c4ff","#dda2ff"];
+const raceN=n=>Number(n).toLocaleString("en-US");
+const two30=n=>String(n).padStart(2,"0");
+const raceTime=()=>R30.offset+performance.now()/1000;
+const raceLive=d=>d?.race&&!d.race.result;
+function raceLeave(){
+    ++R30.epoch;R30.busy=false;R30.armed="";
+    cancelAnimationFrame(R30.frame);clearInterval(R30.timer);
+}
+function raceMessage(t="",error=false){
+    by30("r30-msg").textContent=t;
+    by30("r30-msg").classList.toggle("oops",!!error);
+}
+function raceEnter(){
+    R30.tab="track";R30.data=null;raceMessage();
+    for(const id of ["r30-content","r30-wallet","r30-tabs"])by30(id).replaceChildren();
+    by30("r30-content").textContent="Checking your race entry…";
+    loadRace30();
+}
+async function loadRace30(values=null){
+    if(R30.busy||!v2Active("racing"))return;
+    R30.busy=true;
+    const epoch=R30.epoch,owner=currentUsername,old=R30.data;
+    const before=performance.now();
+    try{
+        const d=values?await api("/racing","POST",{...values,revision:old.revision}):await api("/racing");
+        if(epoch!==R30.epoch||owner!==currentUsername||!v2Active("racing"))return;
+        const received=performance.now();
+        R30.offset=d.now-received/1000+Math.min(.15,(received-before)/2400);
+        R30.data=d;R30.armed="";
+        raceMessage(d.notice||"");
+        if(d.unlocked){
+            updateEnergon(d.energon);
+            if(!R30.track||R30.track>d.completed+1||d.race?.result?.cleared&&old?.race&&!old.race.result){
+                R30.track=Math.min(d.completed+1,10);R30.team=[];
+            }
+            if(raceLive(d)){R30.track=d.race.track;R30.team=d.race.team.slice();R30.tab="track"}
+            if(values?.action==="buy")loadCollection();
+        }
+        if(values?.action==="nitro"&&raceLive(d))return;
+        renderRace30();
+        if(values?.action==="start"||values?.action==="finish"&&d.race.result)
+            by30("r30-content").scrollIntoView({block:"start"});
+    }catch(e){
+        if(epoch!==R30.epoch)return;
+        raceMessage(e.message,true);
+        const out=by30("r30-content");
+        if(values?.action==="nitro")return;
+        if(!old||raceLive(old)){
+            clearInterval(R30.timer);cancelAnimationFrame(R30.frame);
+            out.innerHTML='<p>Reconnect to sync your race.</p><button onclick="loadRace30()">Reconnect</button>';
+        }else {
+            R30.armed="";renderRace30();
+            by30("r30-msg").insertAdjacentHTML("beforeend",' <button class="secondary" onclick="loadRace30()">Refresh</button>');
+        }
+    }finally{if(epoch===R30.epoch){R30.busy=false;updateStart30()}}
+}
+function tab30(t){
+    if(R30.busy||raceLive(R30.data))return;
+    R30.tab=t;R30.armed="";raceMessage();
+    if(t==="board"||t==="shop")loadRace30();else renderRace30();
+}
+function renderRace30(){
+    clearInterval(R30.timer);cancelAnimationFrame(R30.frame);
+    const d=R30.data,out=by30("r30-content");
+    if(!d.unlocked){
+        out.innerHTML=`<div class="r30-lock"><small>QUALIFYING</small><h3>Complete Earth to enter</h3>
+           <p>${d.earth} of ${d.total} Earth Transformers collected</p>${v2Bar(d.earth,d.total)}
+           <p>Race three of your bots across ten circuits. The first win on the final circuit earns the Velocitron Champion title and 1,000 Racing Credits.</p>
+           <button onclick="showPage('worlds')">View World Catalogue</button></div>`;
+        return;
+    }
+    by30("r30-wallet").innerHTML=`<small>RACING CREDITS</small><b>${raceN(d.credits)}</b>`;
+    by30("r30-tabs").innerHTML=[["track","Race"],["shop","Merchant"],["board","Weekly Cup"]].map(([k,l])=>
+        `<button ${raceLive(d)?"disabled":""} aria-pressed="${R30.tab===k}" onclick="tab30('${k}')">${l}</button>`).join("");
+    if(R30.tab==="shop")return raceShop30();
+    if(R30.tab==="board")return raceBoard30();
+    const r=d.race;
+    if(raceLive(d)){
+        out.innerHTML=`<div class="r30-live">
+        <div class="r30-row"><div><small>TRACK ${two30(r.track)} / 10</small><h3>${d.tracks[r.track-1].name}</h3></div>
+        <b id="r30-place"></b></div>
+        <canvas id="track30" width="840" height="464" aria-label="Race against three AI teams"></canvas>
+        <div class="r30-markers" id="pit30"></div>
+        <div class="r30-row r30-boost"><div><small id="r30-leg"></small><strong id="r30-driver"></strong></div>
+        <button id="r30-boost" disabled onclick="pressNitro30()">Nitro</button></div>
+        <p id="r30-guide">Tap Nitro once. The green window on any leg gives twice the boost.</p>
+        </div>`;
+        playCircuit30();return;
+    }
+    const track=d.tracks[R30.track-1];
+    const result=r?.result;
+    out.innerHTML=`${result?`<div class="r30-result" role="status"><div><small>${d.tracks[r.track-1].name.toUpperCase()} · ${r.finish.toFixed(2)}s</small>
+        <strong>${["1st","2nd","3rd","4th"][result.place-1]} place · +${result.credits} credits</strong></div>
+        <span>${result.bonus?"Velocitron Champion · +1,000 credits":result.cleared?"Track "+two30(r.track+1)+" unlocked":result.place===1?"Replay won":"Try a different team"}</span></div>`:""}
+        <div class="r30-layout">
+        <div class="r30-map">
+            <div class="r30-row"><div><small>TRACK ${two30(R30.track)} / 10</small><h3>${track.name}</h3></div>
+            <span>${d.completed===10?"Cup won":d.completed+" / 10 won"}</span></div>
+            <canvas id="track30" width="840" height="464" aria-label="Circuit preview"></canvas>
+            <div class="r30-tracks">${d.tracks.map((t,i)=>`<button title="${t.name}" aria-label="Track ${i+1} · ${t.name}" class="${i<d.completed?"won":""}" aria-pressed="${i+1===R30.track}" ${i>d.completed?"disabled":""} onclick="chooseTrack30(${i+1})">${two30(i+1)}</button>`).join("")}</div>
+            <p>Win each track to open the next. Win all ten for the <b>Velocitron Champion</b> title and 1,000 extra credits.</p>
+        </div>
+        <div class="r30-team"><div class="r30-row"><h3>Relay team</h3><button class="secondary" onclick="autofill30()">Auto-pick</button></div>
+            <p>Pick three different bots from any world. Match their stats to each leg.</p>
+            <div id="r30-picks"></div>
+            <button class="r30gold" id="r30-start" disabled onclick="start30()">Start race</button>
+            <div class="r30-note">One Nitro Boost · 60s cooldown</div>
+        </div></div>
+        <details class="r30-help"><summary>How racing works</summary><p>You face three AI teams. Each bot runs one third of the course. The highlighted stat matters most. The other two stats help too. Tap Nitro once during a race, ideally while the button is green. Watch the light bar to time it.</p><p>Earn 100, 60, 30 or 10 credits for 1st through 4th. Race points also count towards the Weekly Cup. You can replay any track you've won.</p></details>`;
+    const ring=paintCircuit30(R30.track);ring.draw(0,null);
+    if(R30.team.length!==3||!R30.team.every(n=>d.roster.some(x=>x.name===n)))autofill30();
+    else lineup30();
+    updateStart30();
+    R30.timer=setInterval(updateStart30,350);
+}
+function chooseTrack30(n){
+    if(R30.busy)return;
+    R30.track=n;R30.team=[];renderRace30();
+}
+function choices30(axis){
+    const score=x=>.55*x[axis]+.15*(x.S+x.I+x.D);
+    return R30.data.roster.slice().sort((a,b)=>score(b)-score(a)||a.name.localeCompare(b.name));
+}
+function autofill30(){
+    R30.team=[];
+    for(const axis of R30.data.tracks[R30.track-1].order){
+        const best=choices30(axis).find(x=>!R30.team.includes(x.name));
+        if(best)R30.team.push(best.name);
+    }
+    lineup30();
+}
+function select30(idx,name){
+    const other=R30.team.indexOf(name);
+    if(other>=0)R30.team[other]=R30.team[idx];
+    R30.team[idx]=name;lineup30();
+}
+function lineup30(){
+    const d=R30.data;
+    by30("r30-picks").innerHTML=[...d.tracks[R30.track-1].order].map((axis,i)=>{
+        const bot=d.roster.find(x=>x.name===R30.team[i]);
+        return `<label><span><b>${two30(i+1)} &nbsp; ${raceAxes[axis]}</b><strong>${bot?bot[axis]+" / 100":""}</strong></span>
+        <select aria-label="Leg ${i+1} · ${raceAxes[axis]}" onchange="select30(${i},this.value)">
+        ${choices30(axis).map(b=>`<option value="${v2E(b.name)}" ${b===bot?"selected":""}>${v2E(b.name)} · ${b[axis]}${b!==bot&&R30.team.includes(b.name)?" (swap)":""}</option>`).join("")}</select></label>`;
+    }).join("");
+}
+function updateStart30(){
+    const btn=by30("r30-start");
+    if(!btn)return;
+    const sec=Math.ceil(R30.data.next_start-raceTime()), ready=R30.team.length===3;
+    btn.disabled=R30.busy||sec>0||!ready;
+    btn.textContent=!ready?"Collect three different bots":sec>0?`Next race in ${sec}s`:"Start race";
+}
+function start30(){
+    if(R30.busy)return;
+    loadRace30({action:"start",track:R30.track,team:R30.team});updateStart30();
+}
+function pressNitro30(){
+    const r=R30.data?.race;
+    if(!r||r.nitro||R30.busy)return;
+    by30("r30-boost").disabled=true;
+    loadRace30({action:"nitro",race_id:r.id});
+}
+function progress30(t,legs){
+    let leg=0;
+    while(leg<2&&t>=legs[leg])t-=legs[leg++];
+    const fraction=Math.min(1,Math.max(0,t/legs[leg]));
+    return {leg,fraction,at:(leg+fraction)/3};
+}
+function playCircuit30(){
+    const canvas=by30("track30"),view=paintCircuit30(R30.track);
+    const rivals=["You",...R30.data.race.rivals.map(x=>x.name)];
+    by30("pit30").innerHTML=rivals.map((x,i)=>`<span style="--crew:${raceColours[i]}">${x} <b id="crew30-${i}"></b></span>`).join("");
+    let last=-100,frame=0;
+    function tick(ms){
+        if(!canvas.isConnected)return;
+        R30.frame=requestAnimationFrame(tick);
+        if(ms-last<30)return;
+        last=ms;
+        const d=R30.data,r=d.race,t=raceTime()-r.start;
+        if(!raceLive(d))return;
+        const power=r.nitro?Math.min(1,Math.max(0,(t-r.nitro.at)/2)):0;
+        const mine=progress30(t+(r.nitro?r.nitro.bonus*power:0),r.legs);
+        const cars=[mine,...r.rivals.map(x=>progress30(t,x.legs))];
+        const green=mine.fraction>=.15&&mine.fraction<=.60;
+        const place=1+cars.slice(1).filter((x,i)=>x.at>mine.at||x.at===1&&r.rivals[i].legs.reduce((a,b)=>a+b)<r.finish).length;
+        view.draw(t,cars,r.nitro&&power<1,green&&!r.nitro);
+        if(++frame%3===0){
+            const btn=by30("r30-boost");
+            const countdown=t<0,done=t>=r.finish;
+            by30("r30-place").textContent=countdown?"On the grid":(["1st","2nd","3rd","4th"][place-1]+" / 4");
+            by30("r30-leg").textContent="LEG "+(mine.leg+1)+" · "+raceAxes[d.tracks[r.track-1].order[mine.leg]];
+            by30("r30-driver").textContent=r.team[mine.leg];
+            btn.disabled=!!r.nitro||countdown||done||R30.busy;
+            btn.classList.toggle("green",!btn.disabled&&green);
+            if(r.nitro)by30("r30-guide").textContent=r.nitro.bonus>1.5?"Perfect timing! Double boost applied.":"Boost applied. Aim for green next race for double power.";
+            btn.textContent=r.nitro?"Nitro used":done?"Finish":countdown?"Ready":R30.busy?"Boosting…":green?"Nitro ×2":"Nitro";
+            cars.forEach((c,i)=>by30("crew30-"+i).textContent=Math.floor(c.at*100)+"%");
+        }
+        if(t>=r.finish+.28&&!R30.busy){
+            cancelAnimationFrame(R30.frame);
+            by30("r30-guide").textContent="Checking the finish…";
+            loadRace30({action:"finish",race_id:r.id});
+        }
+    }
+    R30.frame=requestAnimationFrame(tick);
+}
+
+
+function raceShop30(){
+    const d=R30.data;
+    by30("r30-content").innerHTML=`<h3>Racing Merchant</h3>
+        <p>Shop with Racing Credits. Capsules draw from Velocitron. Limited stock resets at midnight UTC, next on ${d.refresh}.</p>
+        <div class="r30-stock">${d.goods.map((g,i)=>{
+            const confirm=R30.armed===g.sku,ok=g.left>0&&d.credits>=g.price;
+            return `<div><small>${["ENERGON","MYSTERY","PERSONAL","EPIC","HANGAR","LEGENDARY","MYTHIC"][i]} · ${g.owned?"COLLECTED":g.left+" LEFT"}</small>
+            <strong>${g.title}</strong>
+            <button ${ok?"":"disabled"} class="${confirm?"r30gold":"secondary"}" onclick="buy30('${g.sku}')">${g.owned?"Owned":!g.left?"Sold out":(confirm?"Confirm · ":"")+raceN(g.price)+" credits"}</button>
+            ${confirm?'<button class="secondary" onclick="buy30(null)">Cancel</button>':""}</div>`;
+        }).join("")}</div>`;
+}
+function buy30(key){
+    if(R30.busy)return;
+    if(!key||R30.armed!==key){R30.armed=key;raceMessage();return raceShop30()}
+    loadRace30({action:"buy",sku:key,day:R30.data.day});
+}
+function raceBoard30(){
+    const d=R30.data;
+    by30("r30-content").innerHTML=`<div class="r30-row"><h3>Weekly Cup</h3><button class="secondary" onclick="loadRace30()">Refresh</button></div>
+    <p>Every finish counts. Spending credits leaves your points intact. Next reset on ${d.week_reset} at 00:00 UTC.</p>
+    <div class="r30-table"><table><thead><tr><th>Rank</th><th>Driver</th><th>Wins</th><th>Points</th></tr></thead><tbody>${d.board.map(x=>`<tr class="${x.mine?"mine":""}"><td>${x.rank}</td><td>${v2E(x.username)}</td><td>${x.wins}</td><td>${raceN(x.points)}</td></tr>`).join("")||'<tr><td colspan="4">Win the first points of the week!</td></tr>'}</tbody></table></div>`;
+}
+
+
 startApp();
 
 </script>
@@ -4416,7 +5034,7 @@ def make_merchant_stock(rank):
 
     catalogue = [
         (rarity, name)
-        for rarity, names in BOTS.items()
+        for rarity, names in LEGACY_BOTS.items()
         for name in names if name not in EARTH_FIVE
     ]
 
@@ -4426,7 +5044,7 @@ def make_merchant_stock(rank):
         attempts += 1
 
         rarity = weighted_choice(odds)
-        available = [n for n in BOTS.get(rarity, []) if n not in EARTH_FIVE]
+        available = [n for n in LEGACY_BOTS.get(rarity, []) if n not in EARTH_FIVE]
 
         if not available:
             continue
@@ -4499,7 +5117,7 @@ def replace_merchant_item(con, army_id, rank, transformer, stock):
     other_names = {item["transformer"] for item in stock}
     available = {
         rarity: [name for name in names if name not in other_names and name not in EARTH_FIVE]
-        for rarity, names in BOTS.items()
+        for rarity, names in LEGACY_BOTS.items()
     }
     odds = {
         rarity: weight
@@ -4620,6 +5238,7 @@ class ArmyMerchantBuyRequest(BaseModel):
 
 
 class ArmyRaidRequest(BaseModel):
+    auto_lane: int | None = Field(default=None,ge=1,le=5,strict=True)
     level: int = Field(ge=1, le=15)
     team: list[str] = Field(min_length=1, max_length=8)
 
@@ -4990,6 +5609,16 @@ RAID_STRENGTH = {tier: 1.5 ** i for i, tier in enumerate(
 RAID_BASE_DPS = 64
 
 
+# Level tuning uses the damage of a reference team, never the attacker's loadout.
+# Each row specifies damage/second reference, turret damage, HQ exposure seconds and splash damage.
+RAID_DEFENCES = (
+    (96,44,4,0), (192,64,5,0), (288,78,6,0), (432,92,6,0), (504,101,7,0),
+    (648,112,8,0), (864,134,8,0), (1188,153,9,0), (1296,164,10,0), (1620,176,11,0),
+    (1944,178,9.8,16), (2430,180,9.2,19), (2592,183,8.85,22),
+    (2916,185,8.35,25), (3240,188,7.85,29)
+)
+
+
 def raid_guards(level):
     count = min(5, 1 + (level-1)//2)
     pool = ("Spyglass","Spectro","Skywarp","Thundercracker","Viewfinder")
@@ -4998,10 +5627,10 @@ def raid_guards(level):
     for i,lane in enumerate((2,0,4,1,3)[:count]):
         name = (elite if i < max(0, level-10) else pool)[(level+i)%5]
         strength,speed,intel,armour,power = PROFILE_STATS[name]
-        hp = 30 + level*13 + armour//2 + max(0,level-10)*22
+        hp = round(RAID_DEFENCES[level-1][0]*(.9+armour/170+level*.026))
         guards.append(dict(id=f"guard-{lane}",kind="guard",name=name,rarity=rarity_of(name),
             hp=hp,max_hp=hp,lane=lane,x=208,y=RAID_LANES[lane],speed=15+speed/5,
-            damage=3+power/16+level*1.65+max(0,level-10)*2,range=66+intel/5))
+            damage=7+power/14+level*2,range=66+intel/5))
     return guards
 RAID_DURATION = 90
 RAID_TICK = 0.2
@@ -5021,23 +5650,24 @@ def new_raid_battle(level, team):
             "ability_used": False, "deployed": False, "lane": None,
             "x": 40, "y": 210
         })
+    budget,turret_dps,hq_seconds,hq_dps=RAID_DEFENCES[level-1]
     buildings = []
     for lane, y in enumerate(RAID_LANES):
         # Each lane offers a different balance of armour and firepower.
-        wall_health = 75 + level * (23 + 3 * lane)
-        turret_health = 95 + level * (39 - 4 * lane)
+        wall_health = round(budget*(2.3+.24*lane))
+        turret_health = round(budget*(2.5-.18*lane))
         buildings.extend([
             {"id": f"wall-{lane}", "kind": "wall", "lane": lane,
              "x": 265, "y": y, "hp": wall_health, "max_hp": wall_health},
             {"id": f"turret-{lane}", "kind": "turret", "lane": lane,
              "x": 440, "y": y, "hp": turret_health, "max_hp": turret_health,
-             "damage": 6 + level * (2.5 + 0.4 * lane), "range": 165 + level * 2}
+             "damage": round(turret_dps*(.94+.04*lane)), "range": 165 + level * 2}
         ])
     buildings.extend(raid_guards(level))
-    hq_health = 170 + level * 65 + max(0,level-10)*80
+    hq_health = round(budget*hq_seconds)
     buildings.append({"id": "hq", "kind": "hq", "lane": None,
                       "x": 630, "y": 350, "hp": hq_health, "max_hp": hq_health})
-    return {"lanes": list(RAID_LANES), "level": level, "team": team, "bots": bots, "buildings": buildings,
+    return {"hq_dps":hq_dps,"lanes": list(RAID_LANES), "level": level, "team": team, "bots": bots, "buildings": buildings,
             "elapsed": 0.0, "last_tick": time.time(), "status": "running",
             "recorded": False, "reward": 0, "message": "Deploy your team to a lane."}
 
@@ -5101,7 +5731,7 @@ def advance_raid_battle(state, now):
             if building["kind"]=="hq" and state["level"]>10 and building["hp"]>0:
                 for unit in state["bots"]:
                     if unit["deployed"] and unit["hp"]>0 and unit["x"]>=490:
-                        unit["hp"]=max(0,unit["hp"]-(10+5*(state["level"]-10))*dt)
+                        unit["hp"]=max(0,unit["hp"]-state.get("hq_dps",10+5*(state["level"]-10))*dt)
             if building["kind"] not in ("turret","guard") or building["hp"] <= 0:
                 continue
             targets = [b for b in state["bots"] if b["deployed"] and b["hp"] > 0
@@ -5214,6 +5844,10 @@ def attempt_army_raid(data: ArmyRaidRequest, player=Depends(current_player)):
             if not owned or owned["quantity"] < quantity:
                 raise HTTPException(400, f"You do not own enough copies of {name}.")
         state = new_raid_battle(data.level, data.team)
+        if data.auto_lane is not None:
+            for i in range(len(data.team)):
+                raid_battle_action(state,"deploy",i,data.auto_lane-1)
+            state["message"]=f"Full team deployed in lane {data.auto_lane}."
         battle_id = secrets.token_hex(16)
         con.execute("""
             INSERT INTO army_raid_battles (player_id, army_id, battle_id, state)
@@ -5625,10 +6259,14 @@ let armyCurrentTab = "base";
 let armyLoadVersion=0;
 let armyRaidSelection = null;
 
+const raidModeKey=()=>"raid-deployment-"+sessionPlayerId+"-"+armyData.army.id;
+const raidTarget=["1 Rare or Epic","2 Rares","2 Epics","3 Epics","2 Epics + 1 Legendary","3 Legendaries","4 Legendaries","4 Legendaries + 1 Mythic","3 Legendaries + 2 Mythics","5 Mythics","6 Mythics","6 Mythics + 1 Godly","5 Mythics + 2 Godlies","6 Mythics + 2 Godlies","4 Mythics + 4 Godlies"];
 function rememberArmyRaidSelection() {
     const level = document.getElementById("army-raid-level");
     const team = document.getElementById("army-raid-team");
     if (!level || !team || !armyData?.army) return;
+    try{localStorage.setItem(raidModeKey(), document.getElementById("raid-mode").value)}catch{}
+    document.getElementById("raid-target").textContent="Suggested team · "+raidTarget[Number(level.value)-1];
     armyRaidSelection = {
         username: currentUsername,
         armyId: armyData.army.id,
@@ -5638,6 +6276,7 @@ function rememberArmyRaidSelection() {
 }
 
 function restoreArmyRaidSelection() {
+    try{document.getElementById("raid-mode").value=localStorage.getItem(raidModeKey())||""}catch{}
     if (!armyRaidSelection ||
         armyRaidSelection.username !== currentUsername ||
         armyRaidSelection.armyId !== armyData?.army?.id) {
@@ -6402,6 +7041,12 @@ function renderArmyDashboard() {
           <select class="army-select" id="army-raid-level" onchange="rememberArmyRaidSelection()">
             ${Array.from({length:15},(_,i)=>`<option value="${i+1}">Level ${i+1}${i>=10?" · Matrix Core chance":""}</option>`).join("")}
           </select>
+          <label class="army-label" for="raid-mode">Deployment</label>
+          <select class="army-select" id="raid-mode" onchange="rememberArmyRaidSelection()">
+            <option value="">Manual · Place each bot</option>
+            ${[1,2,3,4,5].map(n=>`<option value="${n}">Auto-deploy all · Lane ${n}</option>`).join("")}
+          </select>
+          <div id="raid-target" class="army-muted"></div>
           <label class="army-label" id="raid-count"></label>
           <select class="army-select" id="raid-pick" onchange="raidPick(this)"></select>
           <div class="army-actions" id="raid-chips"></div>
@@ -6945,7 +7590,8 @@ async function armyRaid() {
     clearTimeout(armyBattleTimer);
     const owner=currentUsername;
     try {
-        const result=await armyRequest("/api/v1/armies/raid","POST",{level,team});
+        const auto_lane=Number(document.getElementById("raid-mode").value)||null;
+        const result=await armyRequest("/api/v1/armies/raid","POST",{level,team,auto_lane});
         if(owner===currentUsername) armyRaidAccept(result);
     } catch(err) {
         armyNotice(err.message || "Raid failed to start.",true);
@@ -7046,8 +7692,7 @@ import logging
 from collections import Counter
 from datetime import timedelta
 
-# Cybertron has a fixed, existing 20-bot catalogue. Every other
-# BOTS entry belongs to Earth, including any future additions.
+# The first two worlds retain their original 20 entries each.
 V2_CYBERTRON_BOTS = {
     "Common": ("Hound", "Brawn", "Perceptor", "Kup"),
     "Rare": ("Jetfire", "Springer", "Viewfinder"),
@@ -7056,7 +7701,7 @@ V2_CYBERTRON_BOTS = {
     "Mythic": ("Optimus Prime", "Megatron", "Sixshot"),
     "Godly": ("Unicron",)
 }
-V2_WORLD_NAMES = {1: "Cybertron", 2: "Earth"}
+V2_WORLD_NAMES = {1: "Cybertron", 2: "Earth", 3: "Velocitron"}
 V2_MISSION_REWARD = 50
 V2_BOSS_REWARD = 1000
 V2_BOSS_DURATION = 24 * 3600
@@ -7099,7 +7744,25 @@ V2_ACH_BY_KEY = {item[0]: item for item in V2_ACHIEVEMENTS}
 def v2_world_pool(world, rarity):
     if world == 1:
         return [name for name in V2_CYBERTRON_BOTS[rarity] if name in BOTS[rarity]]
-    return [name for name in BOTS[rarity] if name not in V2_CYBERTRON_BOTS[rarity]]
+    if world == 3:
+        return list(V30_POOL[rarity])
+    if world != 2:
+        raise HTTPException(400,"Unknown world.")
+    return [name for name in LEGACY_BOTS[rarity] if name not in V2_CYBERTRON_BOTS[rarity]]
+
+
+EARTH_REQUIRED = frozenset(n for r in BOTS for n in v2_world_pool(2,r))
+
+
+def draw_capsule(world):
+    # The third world has no Godly tier yet. Its 2% goes to the Mythic capsule.
+    capsule=weighted_choice(CAPSULE_ODDS)
+    if world==3 and capsule=="Godly":
+        capsule="Mythic"
+    rarity=weighted_choice(CAPSULE_CONTENTS[capsule])
+    if world==3 and rarity=="Godly":
+        rarity="Mythic"
+    return capsule,rarity,secrets.choice(v2_world_pool(world,rarity))
 
 
 def v2_create_tables(con):
@@ -7224,7 +7887,7 @@ def v2_collection_checkpoint(con, player_id, owned=None):
     names = {r["transformer"] for r in owned if r["quantity"] > 0}
     total = sum(r["quantity"] for r in owned)
     required = {n for group in V2_CYBERTRON_BOTS.values() for n in group}
-    world = con.execute("SELECT selected_world, earth_unlocked FROM v2_worlds WHERE player_id = %s",
+    world = con.execute("SELECT selected_world, earth_unlocked, velocitron_unlocked FROM v2_worlds WHERE player_id = %s",
                         (player_id,)).fetchone()
     unlocked = bool(world and world["earth_unlocked"])
     if not unlocked and required.issubset(names):
@@ -7233,6 +7896,11 @@ def v2_collection_checkpoint(con, player_id, owned=None):
             ON CONFLICT (player_id) DO UPDATE SET earth_unlocked = TRUE
         """, (player_id,))
         unlocked = True
+    velocity=bool(world and world["velocitron_unlocked"])
+    if unlocked and not velocity and (EARTH_REQUIRED.issubset(names) or
+            con.execute("SELECT 1 FROM v22_set_rewards WHERE player_id=%s AND set_key='earth'",(player_id,)).fetchone()):
+        con.execute("UPDATE v2_worlds SET velocitron_unlocked=TRUE WHERE player_id=%s",(player_id,))
+        velocity=True
     v2_save_progress(con, player_id, {
         "collection_25": total, "collection_50": total, "collection_100": total,
         "unique_20": len(names), "unique_40": len(names),
@@ -7241,12 +7909,14 @@ def v2_collection_checkpoint(con, player_id, owned=None):
         "earth": unlocked
     })
     return {"selected_world": world["selected_world"] if world else 1,
-            "earth_unlocked": unlocked, "owned_names": names}
+            "earth_unlocked": unlocked, "velocitron_unlocked":velocity, "owned_names": names}
 
 
 def v2_selected_world(con, player_id):
-    row = con.execute("SELECT selected_world, earth_unlocked FROM v2_worlds WHERE player_id = %s",
+    row = con.execute("SELECT selected_world, earth_unlocked, velocitron_unlocked FROM v2_worlds WHERE player_id = %s",
                       (player_id,)).fetchone()
+    if row and row["velocitron_unlocked"] and row["selected_world"]==3:
+        return 3
     return 2 if row and row["earth_unlocked"] and row["selected_world"] == 2 else 1
 
 
@@ -7256,13 +7926,13 @@ def v2_world_view(con, player_id):
     for world, title in V2_WORLD_NAMES.items():
         catalogue = [{"name": n, "rarity": r, "owned": n in state["owned_names"]}
                      for r in BOTS for n in v2_world_pool(world, r)]
-        worlds.append({"id": world, "name": title, "unlocked": world == 1 or state["earth_unlocked"],
+        worlds.append({"id": world, "name": title, "unlocked": (True,state["earth_unlocked"],state["velocitron_unlocked"])[world-1],
                        "catalogue": catalogue, "owned": sum(x["owned"] for x in catalogue)})
     return {"selected_world": state["selected_world"], "worlds": worlds}
 
 
 class V2WorldRequest(BaseModel):
-    world: int = Field(ge=1, le=2)
+    world: int = Field(ge=1, le=3, strict=True)
 
 
 @app.get("/api/v1/worlds")
@@ -7275,6 +7945,8 @@ def v2_worlds(player=Depends(current_player)):
 def v2_select_world(data: V2WorldRequest, player=Depends(current_player)):
     with db() as con:
         state = v2_collection_checkpoint(con, player["id"])
+        if data.world==3 and not state["velocitron_unlocked"]:
+            raise HTTPException(403,"Complete Earth to unlock Velocitron.")
         if data.world == 2 and not state["earth_unlocked"]:
             raise HTTPException(403, "Collect every Cybertron Transformer to unlock Earth.")
         con.execute("""
@@ -7316,7 +7988,7 @@ def v2_activity(con, player_id, metrics, now=None):
 
 
 def v2_spin_activity(con, player_id, world, results):
-    metrics = Counter({"spins": len(results), "earth_spins" if world == 2 else "cybertron_spins": len(results)})
+    metrics = Counter({"spins": len(results), {1:"cybertron_spins",2:"earth_spins",3:"velocitron_spins"}[world]: len(results)})
     for item in results:
         metrics["spin_" + item["rarity"]] += 1
     v2_activity(con, player_id, metrics)
@@ -7504,6 +8176,7 @@ def v2_hangar_view(con, pid):
     owned = {x["transformer"]: x for x in get_collection(con, pid) if x["quantity"] > 0}
     bots = [{"name": n, "rarity": owned[n]["rarity"]} for n in (row["bots"] if row else []) if n in owned]
     earned = [a for a in v2_achievement_view(con, pid) if a["complete"]]
+    earned.extend(racing_badges(con,pid))
     return {**p, "bots": bots, "badges": [{"name": a["name"], "title": a["title"]} for a in earned]}
 
 
@@ -7741,6 +8414,7 @@ async def v2_boss_worker():
         try:
             await asyncio.to_thread(v2_settle_bosses)
             await asyncio.to_thread(v28_settle)
+            await asyncio.to_thread(finish_offline_races)
             if catch_up_at and time.monotonic()>=catch_up_at:
                 await asyncio.to_thread(v241_upgrade,"v241_earth_catch_up")
                 catch_up_at=None
@@ -7803,7 +8477,8 @@ V22_DECEPTICONS = (
     "Shockwave", "Soundwave", "Blitzwing", "Megatron", "Starscream", "Sixshot", "Galvatron"
 )
 # Unicron is independent. Metroplex belongs to the Autobots.
-V22_AUTOBOTS = tuple(n for n in V22_CATALOGUE if n not in V22_DECEPTICONS and n != "Unicron")
+V29_NAMES = tuple(n for n in V22_CATALOGUE if n not in V30_NAMES)
+V22_AUTOBOTS = tuple(n for n in V29_NAMES if n not in V22_DECEPTICONS and n != "Unicron")
 V22_SETS = (
     ("autobots", "Autobots", 1500, V22_AUTOBOTS),
     ("decepticons", "Decepticons", 1500, V22_DECEPTICONS),
@@ -7816,7 +8491,11 @@ V22_SETS = (
      tuple(n for r in BOTS for n in v2_world_pool(1, r))),
     ("earth", "Earth Completionist", 2500,
      tuple(n for r in BOTS for n in v2_world_pool(2, r))),
-    ("ultimate", "Ultimate Collector", 5000, V22_CATALOGUE),
+    ("ultimate", "Ultimate Collector", 5000, V29_NAMES),
+    ("race_pair","Speed Planet Rivals",500,("Hot Shot","Override")),
+    ("race_rookies","Track Partners",300,("Brakedown","Clocker","Ransack","Crumplezone")),
+    ("velocitron","Velocitron Completionist",2500,V30_NAMES),
+    ("triple_world","Three Worlds",5000,V22_CATALOGUE),
     ("aurora5", "Earth Reinforcements", 1000, EARTH_FIVE),
 )
 
@@ -8059,7 +8738,7 @@ def recruit(con, member):
             "Orion","Pulse","Quartz","Rook","Slate","Talon","Vector","Zenith") for n in [prefix+str(i) for i in range(10,20)]
             if n not in used])
         used.add(name)
-        pool = [b for k in list(BOTS)[max(0,tier-3):3+tier] for b in BOTS[k]]
+        pool = [b for k in list(LEGACY_BOTS)[max(0,tier-3):3+tier] for b in LEGACY_BOTS[k]]
         con.execute("""INSERT INTO command_ai(army_id,callsign,specialty,level,squad,elite,personality)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""",(aid,name,random.choice(SPECIALTIES),
                        random.randint(1,3)+tier*3,Jsonb(random.sample(pool,5)),random.random()<.05,random.choice(("Steady","Tactical","Bold"))))
@@ -9159,6 +9838,358 @@ def base_order(data: BaseOrder,player=Depends(current_player)):
                 treasury=treasury-%s,generator_level=%s WHERE id=%s AND treasury>=%s AND base_revision=%s""",
                 (Jsonb(layout),count,debit,level,aid,debit,data.revision)).rowcount,"Not enough Treasury Tokens.")
         return {"message":message}
+
+
+
+
+# V3.0. Install once in the same transaction as the unlock backfill and recipient binding.
+@app.on_event("startup")
+def v30_migrate():
+    with db() as c:
+        c.execute("SELECT pg_advisory_xact_lock(300001)")
+        if not c.execute("""INSERT INTO app_migrations(migration_key) VALUES ('v30_velocitron')
+                     ON CONFLICT DO NOTHING RETURNING migration_key""").fetchone():
+            return
+        c.execute("""
+            ALTER TABLE v2_worlds DROP CONSTRAINT IF EXISTS v2_worlds_selected_world_check,
+                ADD CONSTRAINT v2_worlds_selected_world_check CHECK(selected_world BETWEEN 1 AND 3),
+                ADD COLUMN velocitron_unlocked BOOLEAN NOT NULL DEFAULT FALSE;
+            CREATE TABLE v30_drivers(
+                player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+                credits BIGINT NOT NULL DEFAULT 0 CHECK(credits>=0),
+                completed INTEGER NOT NULL DEFAULT 0 CHECK(completed BETWEEN 0 AND 10),
+                race JSONB, next_start DOUBLE PRECISION NOT NULL DEFAULT 0,
+                revision BIGINT NOT NULL DEFAULT 0,
+                badge BOOLEAN NOT NULL DEFAULT false,
+                shop_day TEXT NOT NULL DEFAULT '', purchases JSONB NOT NULL DEFAULT '{}'
+            );
+            CREATE TABLE v30_cup(
+                player_id INTEGER REFERENCES players(id) ON DELETE CASCADE,
+                week TEXT NOT NULL, points BIGINT NOT NULL, wins INTEGER NOT NULL, races INTEGER NOT NULL,
+                PRIMARY KEY(week,player_id)
+            );
+            CREATE TABLE v30_recipient(
+                singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK(singleton),
+                player_id INTEGER UNIQUE REFERENCES players(id) ON DELETE CASCADE
+            );
+            CREATE TABLE v30_ideas(
+                id BIGSERIAL PRIMARY KEY, sender INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+                recipient INTEGER NOT NULL REFERENCES v30_recipient(player_id) ON DELETE CASCADE,
+                title TEXT NOT NULL, detail TEXT NOT NULL, submitted DOUBLE PRECISION NOT NULL,
+                state TEXT NOT NULL DEFAULT 'New' CHECK(state IN ('New','Reviewed','Accepted','Rejected')),
+                revision BIGINT NOT NULL DEFAULT 0
+            );
+            CREATE INDEX v30_ideas_by_player ON v30_ideas(sender,submitted DESC);
+            -- This existing account may only review suggestions. Never look up the name again.
+            INSERT INTO v30_recipient(player_id)
+                SELECT min(id) FROM players WHERE lower(username)='tfslotsowner' HAVING count(*)=1;
+        """)
+        # Completed set rewards are permanent, even if copies have since been traded.
+        c.execute("""UPDATE v2_worlds w SET velocitron_unlocked=true
+            WHERE w.earth_unlocked AND (EXISTS(
+                SELECT 1 FROM v22_set_rewards s WHERE s.player_id=w.player_id AND s.set_key='earth'
+            ) OR w.player_id IN (
+                SELECT player_id FROM collection WHERE quantity>0 AND transformer=ANY(%s)
+                GROUP BY player_id HAVING count(DISTINCT transformer)=%s
+            ))""",(list(EARTH_REQUIRED),len(EARTH_REQUIRED)))
+
+
+def idea_owner(c):
+    row=c.execute("SELECT player_id FROM v30_recipient WHERE singleton").fetchone()
+    return row["player_id"] if row else None
+
+
+class IdeaSubmission(BaseModel):
+    title: str = Field(min_length=1,max_length=80)
+    detail: str = Field(min_length=1,max_length=1200)
+
+
+class IdeaDecision(BaseModel):
+    state: str = Field(max_length=10)
+    revision: int = Field(ge=0,le=9223372036854775807,strict=True)
+
+
+def next_idea(c,pid):
+    last=c.execute("SELECT max(submitted) AS last FROM v30_ideas WHERE sender=%s",(pid,)).fetchone()["last"]
+    return (last+86400) if last else 0
+
+
+@app.get("/api/v1/ideas")
+def idea_status(player=Depends(current_player)):
+    with db() as c:
+        return {"ready":idea_owner(c) is not None,"next_time":next_idea(c,player["id"]),"now":time.time()}
+
+
+@app.post("/api/v1/ideas")
+def submit_idea(data:IdeaSubmission,player=Depends(current_player)):
+    title,detail=data.title.strip(),data.detail.strip()
+    if not title or not detail or "\x00" in title+detail:
+        raise HTTPException(400,"Write a title and a description.")
+    with db() as c:
+        pid=player["id"]
+        c.execute("SELECT id FROM players WHERE id=%s FOR UPDATE",(pid,))
+        target=idea_owner(c)
+        if not target:
+            raise HTTPException(503,"The suggestions inbox is unavailable. Please try again later.")
+        now=time.time()
+        if now<next_idea(c,pid):
+            raise HTTPException(429,"You can send one suggestion every 24 hours.")
+        c.execute("""INSERT INTO v30_ideas(sender,recipient,title,detail,submitted) VALUES (%s,%s,%s,%s,%s)""",
+                  (pid,target,title,detail,now))
+        return {"next_time":now+86400,"message":"Sent to TFSlotsOwner."}
+
+
+def review_access(c,pid):
+    if idea_owner(c)!=pid:
+        raise HTTPException(403,"This inbox is private.")
+
+
+@app.get("/api/v1/ideas/inbox")
+def review_ideas(before:int=0,player=Depends(current_player)):
+    pid=player["id"]
+    with db() as c:
+        review_access(c,pid)
+        war_check(0<=before<=9223372036854775807,"Invalid page.")
+        items=c.execute("""SELECT i.id,p.username,i.title,i.detail,i.submitted,i.state,i.revision
+                 FROM v30_ideas i JOIN players p ON p.id=i.sender
+                 WHERE i.recipient=%s AND (%s=0 OR i.id<%s) ORDER BY i.id DESC LIMIT 31""",
+                 (pid,before,before)).fetchall()
+        return {"items":items[:30],"more":len(items)>30}
+
+
+@app.post("/api/v1/ideas/inbox/{idea_id}")
+def decide_idea(idea_id:int,data:IdeaDecision,player=Depends(current_player)):
+    pid=player["id"]
+    with db() as c:
+        review_access(c,pid)
+        war_check(data.state in ("Reviewed","Accepted","Rejected") and 0<idea_id<=9223372036854775807,
+                  "Choose a valid status.")
+        updated=c.execute("""UPDATE v30_ideas SET state=%s,revision=revision+1
+                 WHERE id=%s AND recipient=%s AND revision=%s RETURNING id,state,revision""",
+                 (data.state,idea_id,pid,data.revision)).fetchone()
+        war_check(updated,"Refresh the inbox before updating this suggestion.")
+        return updated
+
+
+
+# Each relay leg emphasises one of the existing profile stats.
+CIRCUITS = [
+    ("First Light",     "SID",23.9),("Copper Dunes",   "DSI",23.0),
+    ("Prism Junction",  "ISD",22.1),("Slipstream Bay", "SDI",21.3),
+    ("Mirage Valley",   "IDS",20.5),("Blackstone Run", "DIS",19.7),
+    ("Orbital Loop",    "SID",19.0),("Ion Narrows",    "IDS",18.3),
+    ("Storm Crossing",  "DSI",17.6),("Crown Circuit",  "ISD",16.9)
+]
+RACE_STORE = {
+    "energy":("100 Energon",150,5), "capsule":("Velocitron Capsule",250,4),
+    "army":("500 personal Army Tokens",500,2), "epic":("Guaranteed Epic Capsule",1000,2),
+    "badge":("Apex Pilot badge",1500,1), "legendary":("Guaranteed Legendary Capsule",3000,1),
+    "mythic":("Guaranteed Mythic Capsule",10000,1)
+}
+RACE_AWARDS=(100,60,30,10)
+
+
+class RaceOrder(BaseModel):
+    action:str=Field(max_length=10)
+    revision:int=Field(ge=0,le=9223372036854775807,strict=True)
+    track:int=Field(default=1,ge=1,le=10,strict=True)
+    team:list[str]=Field(default_factory=list,max_length=3)
+    race_id:str=Field(default="",max_length=60)
+    sku:str=Field(default="",max_length=20)
+    day:str=Field(default="",max_length=20)
+
+
+def racing_badges(c,pid):
+    row=c.execute("SELECT completed,badge FROM v30_drivers WHERE player_id=%s",(pid,)).fetchone()
+    badges=[]
+    if row and row["completed"]==len(CIRCUITS):
+        badges.append(dict(name="Circuit Cup",title="Velocitron Champion"))
+    if row and row["badge"]:
+        badges.append(dict(name="Racing",title="Apex Pilot"))
+    return badges
+
+
+def racer_stats(name):
+    _,s,i,d,_=PROFILE_STATS[name]
+    return dict(S=s,I=i,D=d)
+
+
+def plan_relay(track,team,now):
+    _,order,target=CIRCUITS[track-1]
+    legs=[]
+    for name,axis in zip(team,order):
+        stats=racer_stats(name)
+        score=.55*stats[axis]+.15*sum(stats.values())
+        legs.append(round(12-.063*score,3))
+    # Reserve a race identifier and all opponents' splits before the lights turn green.
+    rivals=[]
+    for name,offset in zip(random.sample(["Solar","Cobalt","Vortex"],3),(0,1.35,2.65)):
+        total=target+offset+random.uniform(-.12,.12)
+        splits=[random.uniform(.30,.36),random.uniform(.30,.36)]
+        rivals.append(dict(name=name,legs=[round(total*x,3) for x in splits+[1-sum(splits)]]))
+    return dict(id=secrets.token_hex(16),track=track,team=team,legs=legs,rivals=rivals,start=now+3,
+                finish=round(sum(legs),3),nitro=None,result=None)
+
+
+def nitro(r,now):
+    elapsed=now-r["start"]
+    war_check(r["nitro"] is None and 0<=elapsed<r["finish"],"Nitro is unavailable.")
+    part=elapsed
+    for duration in r["legs"]:
+        if part<duration:break
+        part-=duration
+    # Accelerate for two real seconds. Near the line only the usable fraction counts.
+    bonus=2.1 if .15<=part/duration<=.60 else 1.05
+    r["nitro"]={"at":elapsed,"bonus":bonus}
+    left=r["finish"]-elapsed
+    r["finish"]=round(elapsed+max(left-bonus,left/(1+bonus/2)),4)
+
+
+def settle_relay(c,d,now):
+    r=d["race"]
+    if not r or r["result"] or now<r["start"]+r["finish"]:
+        return
+    finish_at=r["start"]+r["finish"]
+    week=v2_periods(finish_at)[1][1]
+    place=1+sum(sum(x["legs"])<r["finish"] for x in r["rivals"])
+    points=RACE_AWARDS[place-1]
+    first=place==1 and r["track"]==d["completed"]+1
+    bonus=1000 if first and r["track"]==len(CIRCUITS) else 0
+    if first:d["completed"]+=1
+    r["result"]=dict(place=place,credits=points,bonus=bonus,cleared=first)
+    d["credits"]+=points+bonus
+    d["next_start"]=finish_at+60
+    d["revision"]+=1
+    c.execute("""INSERT INTO v30_cup(week,player_id,points,wins,races) VALUES (%s,%s,%s,%s,1)
+         ON CONFLICT (week,player_id) DO UPDATE SET points=v30_cup.points+EXCLUDED.points,
+         wins=v30_cup.wins+EXCLUDED.wins,races=v30_cup.races+1""",
+         (week,d["player_id"],points,int(place==1)))
+
+
+def race_buy(c,d,data,now):
+    day=v2_periods(now)[0][1]
+    war_check(data.day==day and data.sku in RACE_STORE,"The Merchant has refreshed. Reload before buying.")
+    sku,pid=data.sku,d["player_id"]
+    title,price,limit=RACE_STORE[sku]
+    if d["shop_day"]!=day:
+        d.update(shop_day=day,purchases={})
+    bought=d["purchases"].get(sku,0)
+    war_check(bought<limit,"This item is sold out today.")
+    war_check(d["credits"]>=price,"Not enough Racing Credits.")
+    if sku=="badge":
+        war_check(not d["badge"],"You already have this badge.")
+        d["badge"]=True
+    elif sku=="energy":
+        c.execute("UPDATE players SET energon=energon+100 WHERE id=%s",(pid,))
+    elif sku=="army":
+        c.execute("UPDATE players SET army_tokens=army_tokens+500 WHERE id=%s",(pid,))
+    else:
+        if sku=="capsule":
+            _,rarity,name=draw_capsule(3)
+        else:
+            rarity=sku.title()
+            name=secrets.choice(V30_POOL[rarity])
+        extra=add_bot(c,pid,name)
+        title=f"{name} · {rarity}"+(f" · +{extra} set Energon" if extra else "")
+    d["purchases"][sku]=bought+1
+    d["credits"]-=price
+    return f"Received {title}."
+
+
+def race_snapshot(c,pid,d,now):
+    (_,day,reset),(_,week,week_reset)=v2_periods(now)
+    goods=[]
+    for sku,(title,price,limit) in RACE_STORE.items():
+        already=sku=="badge" and d["badge"]
+        sold=d["purchases"].get(sku,0) if day==d["shop_day"] else 0
+        goods.append(dict(sku=sku,title=title,price=price,owned=already,left=0 if already else limit-sold))
+    board=c.execute("""SELECT * FROM (SELECT p.username,w.points,w.wins,w.races,p.id=%s AS mine,
+        row_number() over (ORDER BY w.points DESC,w.wins DESC,w.races,w.player_id) AS rank
+        FROM v30_cup w JOIN players p ON p.id=w.player_id WHERE w.week=%s) scores WHERE rank<=25 OR mine ORDER BY rank""",(pid,week)).fetchall()
+    roster=[dict(name=r["transformer"],rarity=r["rarity"],**racer_stats(r["transformer"]))
+            for r in get_collection(c,pid) if r["quantity"]>0 and r["transformer"] in PROFILE_STATS]
+    return dict(unlocked=True,now=now,day=day,refresh=reset,week_reset=week_reset,
+                roster=roster,tracks=[dict(name=n,order=o) for n,o,_ in CIRCUITS],
+                goods=goods,board=board,
+                energon=c.execute("SELECT energon FROM players WHERE id=%s",(pid,)).fetchone()["energon"],
+                **{k:d[k] for k in ("credits","completed","race","next_start","badge","revision")})
+
+
+def save_driver(c,d):
+    pid=d["player_id"]
+    c.execute("""UPDATE v30_drivers SET race=%s,next_start=%s,credits=%s,completed=%s,badge=%s,
+             shop_day=%s,purchases=%s,revision=%s WHERE player_id=%s""",
+              (Jsonb(d["race"]) if d["race"] else None,d["next_start"],d["credits"],d["completed"],
+               d["badge"],d["shop_day"],Jsonb(d["purchases"]),d["revision"],pid))
+
+def finish_offline_races():
+    # Keep the weekly standings up to date when a driver leaves during a race.
+    with db() as c:
+        now=time.time()
+        rows=c.execute("""SELECT p.id FROM players p JOIN v30_drivers d ON d.player_id=p.id
+            WHERE d.race IS NOT NULL AND d.race->>'result' IS NULL AND
+                (d.race->>'start')::float8+(d.race->>'finish')::float8<=%s
+            ORDER BY p.id LIMIT 100 FOR UPDATE OF p SKIP LOCKED""",(now,)).fetchall()
+        for row in rows:
+            d=c.execute("SELECT * FROM v30_drivers WHERE player_id=%s FOR UPDATE",(row["id"],)).fetchone()
+            settle_relay(c,d,now)
+            save_driver(c,d)
+
+
+def race_service(pid,data=None):
+    with db() as c:
+        # Serialise all result settlements and orders for this account, including concurrent tabs.
+        c.execute("SELECT id FROM players WHERE id=%s FOR UPDATE",(pid,))
+        row=c.execute("SELECT velocitron_unlocked FROM v2_worlds WHERE player_id=%s",(pid,)).fetchone()
+        if not row or not row["velocitron_unlocked"]:
+            state=v2_collection_checkpoint(c,pid)
+            if not state["velocitron_unlocked"]:
+                if data:raise HTTPException(403,"Finish Earth to unlock racing.")
+                return dict(unlocked=False,earth=len(state["owned_names"] & EARTH_REQUIRED),total=len(EARTH_REQUIRED))
+        c.execute("INSERT INTO v30_drivers(player_id) VALUES (%s) ON CONFLICT DO NOTHING",(pid,))
+        d=c.execute("SELECT * FROM v30_drivers WHERE player_id=%s FOR UPDATE",(pid,)).fetchone()
+        previous=d["revision"]
+        note=""
+        now=time.time()
+        settle_relay(c,d,now)
+        if data:
+            r=d["race"]
+            if data.action=="finish":
+                war_check(r and data.race_id==r["id"],"Race changed. Refresh the track.")
+                # Early arrivals receive the running race. Only the server clock awards credits.
+            else:
+                war_check(data.revision==d["revision"],"Race changed. Refresh the track.")
+                if data.action=="start":
+                    war_check((not r or r["result"]) and now>=d["next_start"],"Wait for the next start.")
+                    war_check(data.track<=d["completed"]+1,"Win the previous race first.")
+                    owned={row["transformer"] for row in get_collection(c,pid) if row["quantity"]>0}
+                    war_check(len(set(data.team))==3 and set(data.team)<=owned and
+                              all(n in PROFILE_STATS for n in data.team),"Select three different owned racers.")
+                    d["race"]=plan_relay(data.track,data.team,now)
+                elif data.action=="nitro":
+                    war_check(r and r["id"]==data.race_id and not r["result"],"This race is over.")
+                    nitro(r,now)
+                elif data.action=="buy":
+                    war_check(not r or r["result"],"Finish your race first.")
+                    note=race_buy(c,d,data,now)
+                else:
+                    raise HTTPException(400,"Unknown race action.")
+                d["revision"]+=1
+        if d["revision"]!=previous:
+            save_driver(c,d)
+        view=race_snapshot(c,pid,d,now)
+        view.update(now=time.time(),notice=note)
+        return view
+
+
+@app.get("/api/v1/racing")
+def race_view(player=Depends(current_player)):
+    return race_service(player["id"])
+
+
+@app.post("/api/v1/racing")
+def race_order(data:RaceOrder,player=Depends(current_player)):
+    return race_service(player["id"],data)
 
 
 
